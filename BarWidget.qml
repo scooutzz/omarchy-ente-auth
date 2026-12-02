@@ -37,6 +37,15 @@ BarWidget {
     if (panelLoader.item && panelLoader.item.copyIndex) panelLoader.item.copyIndex(index)
   }
 
+  // Starts the QR scan that adds a code to the Ente Auth app.
+  function add() {
+    if (panelLoader.item && panelLoader.item.addCode) panelLoader.item.addCode()
+  }
+
+  function addFromClipboard() {
+    panelLoader.item.addFromClipboard()
+  }
+
   // The panel knows whether the widget is ready to work; the bar shows that
   // in the icon, so a missing CLI or a missing session is noticed without
   // opening the panel.
@@ -89,6 +98,8 @@ BarWidget {
     function toggle(): void { root.togglePanel() }
     function refresh(): void { root.broadcast("refresh") }
     function copy(index: int): void { root.copyIndex(index) }
+    function add(): void { root.add() }
+    function addFromClipboard(): void { root.addFromClipboard() }
   }
 
   BarIconButton {

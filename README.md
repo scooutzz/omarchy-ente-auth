@@ -63,6 +63,18 @@ like with:
 omarchy bar move enteauth.bar --section left
 ```
 
+## Adding a code
+
+Click **+** in the panel header. The screen freezes, you drag over the QR
+code, and the Ente Auth app imports it — the codes live in the app's vault,
+and the CLI reads them from there.
+
+The QR code is decoded by Omarchy's own capture command, which puts the
+result in the clipboard marked sensitive, because a QR code carries a secret.
+The widget reads it back, hands it to the app and clears the clipboard.
+
+If the app is not signed in, it says so and the code is not added.
+
 ## Settings
 
 | Setting | What it does |
@@ -86,6 +98,15 @@ can also be changed from the Omarchy settings panel.
 Typing filters the accounts, so the search line takes the focus as soon as the
 panel opens.
 
+The widget also answers on the shell's socket, which is handy for a
+keybinding:
+
+```sh
+omarchy-shell enteauth.bar add              # scan a QR code and import it
+omarchy-shell enteauth.bar copy 0           # copy the first code
+omarchy-shell enteauth.bar refresh          # sync again
+```
+
 ## Security
 
 - **The clipboard.** A copied code is marked sensitive, so Omarchy's clipboard
@@ -93,7 +114,9 @@ panel opens.
   the clipboard still holds that code, never a copy of your own.
 - **The process list.** The code is handed to `wl-copy` over its standard
   input, so it never appears in a command line that anything on the machine
-  could read.
+  could read. The one exception is the import: the Ente Auth app takes the
+  `otpauth://` link as an argument, which is how the app receives it, and the
+  link is cleared from the clipboard right after.
 - **The disk.** Nothing is written: no code, no secret, no cache file. The
   CLI keeps its own encrypted cache where it keeps it.
 - **Untrusted text.** Account names come from a server. They are length

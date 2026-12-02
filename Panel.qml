@@ -37,6 +37,9 @@ Panel {
   property bool cursorActive: false
   property string copiedValue: ""
   property double nowMs: Date.now()
+  property bool scanning: false
+  property bool scanFailed: false
+  property int accountsBeforeAdd: 0
 
   readonly property int clearAfterSeconds: Math.max(0, Number(root.setting("clearClipboardAfter", 30)))
   readonly property color foreground: bar ? bar.foreground : Commons.Color.foreground
@@ -143,6 +146,143 @@ Panel {
     root.cursorIndex = Number(index)
     root.copyAccount(account.id)
   }
+
+  // The new code reaches the server a moment after the app imported it.
+  Timer {
+    id: addRefreshTimer
+    interval: 6000
+    repeat: false
+    onTriggered: {
+      root.scanning = false
+      root.scanFailed = false
+      root.bridge.refreshList()
+      root.bridge.requestCodes(true)
+      // The app was asked to import the code. If the vault did not grow, it
+      // did not: the usual reason is an app that is not signed in.
+      if (root.accountsBeforeAdd > 0 && root.bridge.accounts.length <= root.accountsBeforeAdd) {
+        root.notifyNotAdded()
+      }
+      root.accountsBeforeAdd = 0
+    }
+  }
+
+  function notifyNotAdded() {
+    notifyProc.command = [
+      "omarchy-notification-send", "-g", "󰐲", "-u", "critical",
+      strings.t("panel.notAdded"), strings.t("panel.notAddedHint")
+    ]
+    notifyProc.running = true
+  }
+
+  // ---- add a code -------------------------------------------------------
+
+  // The code is added by the Ente Auth app itself: the CLI only reads. The
+  // app takes an otpauth:// URI and imports it, so the flow is to scan the
+  // QR code on the screen and hand the result over.
+  //
+  // Omarchy's own capture command decodes the QR and puts the result in the
+  // clipboard, marked sensitive, because a QR code carries a secret. The
+  // clipboard is read back here and cleared afterwards.
+  function addCode() {
+    if (root.scanning) return
+    root.scanning = true
+    root.close()
+    scanProc.command = ["omarchy", "capture", "qr"]
+    scanProc.running = true
+  }
+
+  // Reads whatever is in the clipboard and treats it as a scanned code.
+  // This is the step after the capture, kept apart so it can be driven on
+  // its own.
+  function addFromClipboard() {
+    clipboardProc.running = true
+  }
+
+  function handleScannedCode(raw) {
+    var uri = String(raw || "").trim()
+    // Only an otpauth URI is ever handed over.
+    if (uri.indexOf("otpauth://") !== 0 || uri.length > 4096 || uri.indexOf("\n") !== -1) {
+      root.reportScanFailure()
+      return
+    }
+    addProc.command = ["enteauth", uri]
+    addProc.running = true
+    // Remember how many accounts there were, so the app can be told when it
+    // did not add anything.
+    root.accountsBeforeAdd = root.bridge.accounts.length
+    // The clipboard held the secret a moment ago; it does not need to hold
+    // it any longer.
+    clearProc.command = ["sh", "-c", "IFS= read -r line; current=$(timeout 2 wl-paste -n 2>/dev/null); [ \"$current\" = \"$line\" ] && wl-copy --clear"]
+    clearProc.pending = uri
+    clearProc.running = true
+    // The app syncs the new code to the server; the list follows a moment
+    // later.
+    addRefreshTimer.restart()
+  }
+
+  // The capture command says so itself when it finds no QR code; this is
+  // for the case where the command is not there at all.
+  function reportScanFailure() {
+    root.scanning = false
+    root.scanFailed = true
+    notifyProc.command = [
+      "omarchy-notification-send", "-g", "󰐲", "-u", "critical",
+      strings.t("panel.scanFailed"), strings.t("panel.scanFailedHint")
+    ]
+    notifyProc.running = true
+  }
+
+  Process {
+    id: notifyProc
+  }
+
+  Process {
+    id: scanProc
+    onExited: function(exitCode) {
+      if (exitCode !== 0) {
+        // Omarchy showed its own notification about the failed scan.
+        root.scanning = false
+        root.scanFailed = true
+        return
+      }
+      clipboardProc.running = true
+    }
+    stderr: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: {
+        var message = String(text || "").trim()
+        if (message !== "") console.warn("ente-auth", message)
+      }
+    }
+  }
+
+  Process {
+    id: clipboardProc
+    command: ["wl-paste", "-n"]
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: root.handleScannedCode(text)
+    }
+    onExited: function(exitCode) {
+      if (exitCode !== 0) {
+        root.scanning = false
+        root.scanFailed = true
+      }
+    }
+  }
+
+  Process {
+    id: addProc
+    stderr: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: {
+        var message = String(text || "").trim()
+        if (message !== "") console.warn("ente-auth", message)
+      }
+    }
+  }
+
+  // The new code reaches the server a moment after the app imported it.
 
   // ---- setup actions -----------------------------------------------------
 
@@ -355,7 +495,7 @@ Panel {
           // ---------- header ----------
           Item {
             width: parent.width
-            implicitHeight: Math.max(titleText.implicitHeight, countText.implicitHeight)
+            implicitHeight: Math.max(titleText.implicitHeight, countText.implicitHeight, addButton.implicitHeight)
 
             Text {
               id: titleText
@@ -377,8 +517,33 @@ Panel {
               color: root.dim
               font.family: root.fontFamily
               font.pixelSize: Style.font.caption
+              anchors.right: addButton.left
+              anchors.rightMargin: Style.space(10)
+              anchors.verticalCenter: parent.verticalCenter
+            }
+
+            // Adding a code: the QR code on the screen is scanned, and the
+            // Ente Auth app imports it.
+            Text {
+              id: addButton
               anchors.right: parent.right
               anchors.verticalCenter: parent.verticalCenter
+              textFormat: Text.PlainText
+              text: root.scanning ? strings.t("panel.scanning") : "+"
+              color: root.foreground
+              font.family: root.fontFamily
+              font.pixelSize: Style.font.title
+              font.bold: true
+              opacity: root.scanning ? 0.5 : 1
+              visible: !root.showingSetup
+
+              MouseArea {
+                anchors.fill: parent
+                anchors.margins: Style.space(4)
+                enabled: !root.scanning
+                cursorShape: Qt.PointingHandCursor
+                onClicked: root.addCode()
+              }
             }
           }
 
