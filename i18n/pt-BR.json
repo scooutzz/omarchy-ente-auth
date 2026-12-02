@@ -1,0 +1,30 @@
+{
+  "bar.tooltip": "Ente Auth",
+  "panel.title": "Ente Auth",
+  "panel.accounts": {
+    "one": "%1 conta",
+    "other": "%1 contas"
+  },
+  "panel.search": "Buscar contas",
+  "panel.seconds": "%1s",
+  "panel.hint": "enter copia · ctrl-j ctrl-k move · esc fecha",
+  "panel.empty": "Nenhum código ainda",
+  "panel.emptyHint": "Adicione um código no app Ente Auth e ele aparece aqui.",
+  "panel.noMatches": "Nenhuma conta corresponde a \"%1\"",
+  "panel.noMatchesHint": "Limpe a busca para ver todas as contas.",
+  "panel.loading": "Carregando…",
+  "panel.offline": "Offline",
+  "panel.offlineHint": "Mostrando os códigos da última sincronização.",
+  "panel.noCli": "A CLI do Ente não está instalada",
+  "panel.noCliHint": "Instale para ler seus códigos.",
+  "panel.signedOut": "Você não está conectado ao Ente",
+  "panel.signedOutHint": "Entre uma vez e os códigos ficam disponíveis.",
+  "panel.error": "Algo deu errado",
+  "panel.retryHint": "Tente de novo em instantes.",
+  "action.install": "Instalar a CLI do Ente",
+  "action.login": "Entrar no Ente",
+  "action.retry": "Tentar de novo",
+  "panel.type.totp": "TOTP",
+  "panel.type.hotp": "HOTP",
+  "panel.type.steam": "Steam"
+}
