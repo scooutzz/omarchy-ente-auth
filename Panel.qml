@@ -66,16 +66,26 @@ Panel {
 
   onOpenedChanged: {
     if (opened) {
-      // The panel opens with the first entry under the cursor, and the clock
-      // starts from now, so the countdowns are right.
+      // The panel opens with the first entry under the cursor, the clock
+      // starts from now, so the countdowns are right, and the search starts
+      // empty: it belongs to one visit.
       root.nowMs = Date.now()
       root.cursorIndex = 0
       root.cursorActive = true
+      root.clearSearch()
       root.bridge.start()
     } else {
       root.bridge.stop()
       root.cursorActive = false
     }
+  }
+
+  // The search line is cleared when the panel opens: a filter left over from
+  // the last visit would hide accounts for no reason.
+  function clearSearch() {
+    root.filterText = ""
+    var input = panel.loadedContent ? panel.loadedContent.searchInput : null
+    if (input) input.text = ""
   }
 
   function refresh() {
@@ -373,45 +383,26 @@ Panel {
           }
 
           // ---------- search ----------
-          Rectangle {
-            id: searchBox
+          TextField {
+            id: searchInput
             width: parent.width
-            height: Style.space(30)
-            radius: Style.cornerRadius
-            color: Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.07)
+            font.pixelSize: Style.font.bodySmall
+            placeholderText: strings.t("panel.search")
+            placeholderTextColor: root.dim
+            foreground: root.foreground
+            selectByMouse: true
+            // There is nothing to search while the widget cannot read any
+            // codes yet.
             visible: root.showSearch
-
-            FilterInput {
-              id: searchInput
-              anchors.left: parent.left
-              anchors.right: parent.right
-              anchors.verticalCenter: parent.verticalCenter
-              anchors.leftMargin: Style.space(8)
-              anchors.rightMargin: Style.space(8)
-              keyHandler: contentRoot
-              color: root.foreground
-              font.family: root.fontFamily
-              font.pixelSize: Style.font.bodySmall
-              onTextChanged: {
-                if (text !== root.filterText) {
-                  root.filterText = text
-                  root.cursorIndex = 0
-                }
+            // Every key comes to the panel first, so the arrows walk the
+            // list and the rest is typed into the search.
+            Keys.priority: Keys.BeforeItem
+            Keys.forwardTo: [contentRoot]
+            onTextChanged: {
+              if (text !== root.filterText) {
+                root.filterText = text
+                root.cursorIndex = 0
               }
-            }
-
-            Text {
-              anchors.left: parent.left
-              anchors.right: parent.right
-              anchors.verticalCenter: parent.verticalCenter
-              anchors.leftMargin: Style.space(8)
-              visible: root.filterText === "" && searchInput.preeditText === ""
-              text: strings.t("panel.search")
-              textFormat: Text.PlainText
-              color: root.dim
-              font.family: root.fontFamily
-              font.pixelSize: Style.font.bodySmall
-              elide: Text.ElideRight
             }
           }
 
