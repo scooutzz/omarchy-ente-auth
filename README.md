@@ -53,7 +53,7 @@ reads them.
 ## Install
 
 ```sh
-omarchy plugin add https://github.com/<you>/omarchy-ente-auth.git
+omarchy plugin add git@github.com:scooutzz/omarchy-ente-auth.git
 ```
 
 The widget lands in the right-hand section of the bar. Move it wherever you
