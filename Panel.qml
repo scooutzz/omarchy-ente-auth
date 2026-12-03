@@ -191,6 +191,7 @@ Panel {
   // where it comes back to when it closes.
   function resetForm() {
     root.view = ""
+    root.scanning = false
     root.formIssuer = ""
     root.formAccount = ""
     root.formSecret = ""
@@ -272,35 +273,58 @@ Panel {
 
   // ---- add a code -------------------------------------------------------
 
-  // The QR code on the screen is decoded by Omarchy's own capture command,
-  // which puts the result in the clipboard, marked sensitive, because a QR
-  // code carries a secret. The clipboard is read back here and cleared.
+  // The QR code on the screen: the screen freezes, the user drags over the
+  // code, and the decoded link comes straight to the widget.
+  //
+  // Omarchy's own capture command would put the link in the clipboard,
+  // which leaves a secret behind and could hand over a link from an earlier
+  // scan when the selection is cancelled. This runs the same steps and
+  // prints the link instead.
+  readonly property string captureScript: [
+    "sel=''; tmp=$(mktemp); hp=''; sp=''",
+    "cleanup() { [ -n \"$hp\" ] && kill \"$hp\" 2>/dev/null; [ -n \"$sp\" ] && kill \"$sp\" 2>/dev/null; rm -f \"$tmp\"; }",
+    "trap cleanup EXIT INT TERM",
+    "hyprpicker -r -z >/dev/null 2>&1 & hp=$!",
+    "sleep .1",
+    "slurp >\"$tmp\" 2>/dev/null & sp=$!",
+    "wait \"$sp\"",
+    "sel=$(cat \"$tmp\")",
+    "[ -z \"$sel\" ] && exit 1",
+    "grim -g \"$sel\" - 2>/dev/null | zbarimg -q --raw -Sdisable -Sqrcode.enable - 2>/dev/null"
+  ].join("; ")
+
   function scanQrCode() {
     if (root.scanning) return
     root.scanning = true
     root.formError = ""
-    scanProc.command = ["omarchy", "capture", "qr"]
+    scanProc.command = ["sh", "-c", root.captureScript]
     scanProc.running = true
   }
 
-  // Reads whatever is in the clipboard and treats it as a scanned code.
-  function addFromClipboard() {
-    clipboardProc.running = true
+  // A scan that is never finished must not leave the panel saying it is
+  // scanning forever.
+  Timer {
+    id: scanTimeout
+    interval: 90000
+    repeat: false
+    onTriggered: {
+      if (root.scanning) {
+        scanProc.running = false
+        root.scanning = false
+        root.formError = strings.t("form.scanFailed")
+      }
+    }
   }
 
   function handleScannedCode(raw) {
     var uri = String(raw || "").trim()
+    root.scanning = false
+    scanTimeout.stop()
     // Only an otpauth URI is ever handed over.
     if (uri.indexOf("otpauth://") !== 0 || uri.length > 4096 || uri.indexOf("\n") !== -1) {
-      root.scanning = false
       root.formError = strings.t("form.notAnOtpLink")
       return
     }
-    // The clipboard held the secret a moment ago; it does not need to hold
-    // it any longer.
-    clearProc.command = ["sh", "-c", "IFS= read -r line; current=$(timeout 2 wl-paste -n 2>/dev/null); [ \"$current\" = \"$line\" ] && wl-copy --clear"]
-    clearProc.pending = uri
-    clearProc.running = true
     root.fillFormFromUri(uri)
   }
 
@@ -309,7 +333,6 @@ Panel {
   function fillFormFromUri(uri) {
     var parsed = Model.parseOtpAuthUri(uri)
     if (!parsed) {
-      root.scanning = false
       root.formError = strings.t("form.notAnOtpLink")
       return
     }
@@ -321,51 +344,27 @@ Panel {
     root.formDigits = parsed.digits
     root.formPeriod = parsed.period
     root.formError = ""
-    root.scanning = false
-  }
-
-  // The capture command says so itself when it finds no QR code; this is
-  // for the case where the command is not there at all.
-  function reportScanFailure() {
-    root.scanning = false
-    root.formError = strings.t("form.scanFailed")
-  }
-
-  Process {
-    id: notifyProc
   }
 
   Process {
     id: scanProc
+    onStarted: scanTimeout.restart()
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: root.handleScannedCode(text)
+    }
     onExited: function(exitCode) {
+      scanTimeout.stop()
       if (exitCode !== 0) {
-        // Omarchy showed its own notification about the failed scan.
         root.scanning = false
         root.formError = strings.t("form.scanFailed")
-        return
       }
-      clipboardProc.running = true
     }
     stderr: StdioCollector {
       waitForEnd: true
       onStreamFinished: {
         var message = String(text || "").trim()
         if (message !== "") console.warn("ente-auth", message)
-      }
-    }
-  }
-
-  Process {
-    id: clipboardProc
-    command: ["wl-paste", "-n"]
-    stdout: StdioCollector {
-      waitForEnd: true
-      onStreamFinished: root.handleScannedCode(text)
-    }
-    onExited: function(exitCode) {
-      if (exitCode !== 0) {
-        root.scanning = false
-        root.formError = strings.t("form.scanFailed")
       }
     }
   }

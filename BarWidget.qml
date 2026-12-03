@@ -42,10 +42,6 @@ BarWidget {
     if (panelLoader.item && panelLoader.item.openForm) panelLoader.item.openForm()
   }
 
-  function addFromClipboard() {
-    panelLoader.item.addFromClipboard()
-  }
-
   // The panel knows whether the widget is ready to work; the bar shows that
   // in the icon, so a missing CLI or a missing session is noticed without
   // opening the panel.
@@ -99,7 +95,6 @@ BarWidget {
     function refresh(): void { root.broadcast("refresh") }
     function copy(index: int): void { root.copyIndex(index) }
     function add(): void { root.add() }
-    function addFromClipboard(): void { root.addFromClipboard() }
   }
 
   BarIconButton {
