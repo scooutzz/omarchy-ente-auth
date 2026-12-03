@@ -65,14 +65,21 @@ omarchy bar move enteauth.bar --section left
 
 ## Adding a code
 
-**Add code** is the first row of the list. Click it, or walk to it with
-`Ctrl-k` and press Enter. The screen freezes, you drag over the QR code, and
-the Ente Auth app imports it — the codes live in the app's vault, and the CLI
-reads them from there.
+**Add code** is the first row of the list, and `Ctrl-n` opens the same form
+from anywhere in the panel.
 
-The QR code is decoded by Omarchy's own capture command, which puts the
-result in the clipboard marked sensitive, because a QR code carries a secret.
-The widget reads it back, hands it to the app and clears the clipboard.
+The form carries the fields the Ente Auth app has: the type (TOTP, HOTP or
+Steam), the issuer, the account and the secret. The algorithm, the number of
+digits and the period sit behind **Advanced**, because they are almost always
+the defaults.
+
+The QR button in the corner scans a QR code on the screen: the screen freezes,
+you drag over the code, and the form fills itself in. What it reads can be
+corrected before the code is added.
+
+**Add** hands the `otpauth://` link to the Ente Auth app, which imports it
+into the vault — the codes live in the app's vault, and the CLI reads them
+from there.
 
 If the app is not signed in, it says so and the code is not added.
 
@@ -93,8 +100,9 @@ can also be changed from the Omarchy settings panel.
 | --- | --- |
 | `Ctrl-j` / `Ctrl-k` | Move between accounts |
 | `Up` / `Down` | Move between accounts |
+| `Ctrl-n` | Open the form that adds a code |
 | `Enter` | Copy the selected code |
-| `Esc` | Close the panel |
+| `Esc` | Close the panel (in the form: go back to the list) |
 
 Typing filters the accounts, so the search line takes the focus as soon as the
 panel opens.
@@ -103,7 +111,7 @@ The widget also answers on the shell's socket, which is handy for a
 keybinding:
 
 ```sh
-omarchy-shell enteauth.bar add              # scan a QR code and import it
+omarchy-shell enteauth.bar add              # open the form that adds a code
 omarchy-shell enteauth.bar copy 0           # copy the first code
 omarchy-shell enteauth.bar refresh          # sync again
 ```
@@ -128,6 +136,7 @@ omarchy-shell enteauth.bar refresh          # sync again
 ```sh
 omarchy plugin validate ~/.config/omarchy/plugins/enteauth.bar
 python3 tests/test_catalogs.py
+node tests/test_model.js
 ```
 
 The plugin reloads itself when a file under its folder changes. If a change

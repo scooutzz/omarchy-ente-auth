@@ -37,9 +37,9 @@ BarWidget {
     if (panelLoader.item && panelLoader.item.copyIndex) panelLoader.item.copyIndex(index)
   }
 
-  // Starts the QR scan that adds a code to the Ente Auth app.
+  // Opens the form that adds a code.
   function add() {
-    if (panelLoader.item && panelLoader.item.addCode) panelLoader.item.addCode()
+    if (panelLoader.item && panelLoader.item.openForm) panelLoader.item.openForm()
   }
 
   function addFromClipboard() {

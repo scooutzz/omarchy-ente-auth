@@ -186,3 +186,90 @@ function parseCode(raw) {
     validUntil: parseTimestamp(parsed.validUntil !== undefined ? parsed.validUntil : parsed.expiresAt)
   }
 }
+
+// ---- otpauth links ------------------------------------------------------
+
+// A base32 secret, as the QR codes and the forms carry it: upper case, no
+// spaces, padded with "=" at the end.
+function cleanSecret(value) {
+  var secret = String(value === undefined || value === null ? "" : value)
+  secret = secret.replace(/\s+/g, "").toUpperCase()
+  if (!/^[A-Z2-7]+=*$/.test(secret)) return ""
+  return secret
+}
+
+// Reads an otpauth:// link into the fields of the form:
+//   otpauth://totp/Issuer:Account?secret=...&issuer=...&algorithm=...&digits=6&period=30
+// The issuer may come from the label ("Issuer:Account") or from the query.
+function parseOtpAuthUri(uri) {
+  var text = String(uri === undefined || uri === null ? "" : uri).trim()
+  if (text.indexOf("otpauth://") !== 0) return null
+
+  var rest = text.substring("otpauth://".length)
+  var question = rest.indexOf("?")
+  var label = question === -1 ? rest : rest.substring(0, question)
+  var query = question === -1 ? "" : rest.substring(question + 1)
+
+  var type = "totp"
+  var slash = label.indexOf("/")
+  if (slash !== -1) {
+    type = label.substring(0, slash).toLowerCase()
+    label = label.substring(slash + 1)
+  }
+  if (type !== "totp" && type !== "hotp" && type !== "steam") type = "totp"
+  label = decodeURIComponent(label.replace(/\+/g, " "))
+
+  var params = {}
+  var pairs = query.split("&")
+  for (var i = 0; i < pairs.length; i++) {
+    var eq = pairs[i].indexOf("=")
+    if (eq === -1) continue
+    var key = decodeURIComponent(pairs[i].substring(0, eq)).toLowerCase()
+    var value = decodeURIComponent(pairs[i].substring(eq + 1).replace(/\+/g, " "))
+    params[key] = value
+  }
+
+  var issuer = params.issuer || ""
+  var account = ""
+  var colon = label.indexOf(":")
+  if (colon !== -1) {
+    if (issuer === "") issuer = label.substring(0, colon)
+    account = label.substring(colon + 1)
+  } else {
+    account = label
+  }
+
+  var secret = cleanSecret(params.secret || "")
+  if (secret === "") return null
+
+  return {
+    type: type,
+    issuer: cleanText(issuer, MAX_NAME_LENGTH),
+    account: cleanText(account, MAX_ACCOUNT_NAME_LENGTH),
+    secret: secret,
+    algorithm: cleanText(params.algorithm || "SHA1", 8).toUpperCase(),
+    digits: cleanText(params.digits || "6", 2),
+    period: cleanText(params.period || "30", 4)
+  }
+}
+
+// Builds the link the Ente Auth app imports.
+function buildOtpAuthUri(fields) {
+  var issuer = cleanText(fields.issuer, MAX_NAME_LENGTH)
+  var account = cleanText(fields.account, MAX_ACCOUNT_NAME_LENGTH)
+  var secret = cleanSecret(fields.secret || "")
+  if (secret === "") return ""
+
+  var label = issuer
+  if (account !== "") label = issuer !== "" ? issuer + ":" + account : account
+
+  var params = ["secret=" + encodeURIComponent(secret)]
+  if (issuer !== "") params.push("issuer=" + encodeURIComponent(issuer))
+  if (fields.type === "totp") {
+    params.push("algorithm=" + encodeURIComponent(fields.algorithm || "SHA1"))
+    params.push("digits=" + encodeURIComponent(fields.digits || "6"))
+    params.push("period=" + encodeURIComponent(fields.period || "30"))
+  }
+
+  return "otpauth://" + (fields.type || "totp") + "/" + encodeURIComponent(label) + "?" + params.join("&")
+}
