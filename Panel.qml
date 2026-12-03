@@ -44,6 +44,7 @@ Panel {
   readonly property int clearAfterSeconds: Math.max(0, Number(root.setting("clearClipboardAfter", 30)))
   readonly property color foreground: bar ? bar.foreground : Commons.Color.foreground
   readonly property color urgent: bar ? bar.urgent : Commons.Color.urgent
+  readonly property color accent: Commons.Color.accent
   readonly property color dim: Qt.darker(foreground, 1.5)
   readonly property string fontFamily: bar ? bar.fontFamily : Style.font.family
 
@@ -110,9 +111,17 @@ Panel {
   }
 
   function moveCursor(delta) {
-    var count = root.cursorCount()
-    if (count === 0) return
-    root.cursorIndex = Math.max(0, Math.min(count - 1, root.cursorIndex + delta))
+    if (root.showingSetup) {
+      var count = root.setupActions.length
+      if (count === 0) return
+      root.cursorIndex = Math.max(0, Math.min(count - 1, root.cursorIndex + delta))
+      root.cursorActive = true
+      return
+    }
+    // The add row sits above the accounts and takes the index -1.
+    var accounts = root.visibleAccounts.length
+    if (accounts === 0) return
+    root.cursorIndex = Math.max(-1, Math.min(accounts - 1, root.cursorIndex + delta))
     root.cursorActive = true
     Qt.callLater(root.scrollCursorIntoView)
   }
@@ -132,6 +141,11 @@ Panel {
     if (root.showingSetup) {
       var action = root.setupActions[root.cursorIndex]
       if (action) root.runSetupAction(action)
+      return
+    }
+    // The add row: scan a QR code and let the app import it.
+    if (root.cursorIndex < 0) {
+      root.addCode()
       return
     }
     var account = root.visibleAccounts[root.cursorIndex]
@@ -495,7 +509,7 @@ Panel {
           // ---------- header ----------
           Item {
             width: parent.width
-            implicitHeight: Math.max(titleText.implicitHeight, countText.implicitHeight, addButton.implicitHeight)
+            implicitHeight: Math.max(titleText.implicitHeight, countText.implicitHeight)
 
             Text {
               id: titleText
@@ -517,33 +531,71 @@ Panel {
               color: root.dim
               font.family: root.fontFamily
               font.pixelSize: Style.font.caption
-              anchors.right: addButton.left
-              anchors.rightMargin: Style.space(10)
-              anchors.verticalCenter: parent.verticalCenter
-            }
-
-            // Adding a code: the QR code on the screen is scanned, and the
-            // Ente Auth app imports it.
-            Text {
-              id: addButton
               anchors.right: parent.right
               anchors.verticalCenter: parent.verticalCenter
-              textFormat: Text.PlainText
-              text: root.scanning ? strings.t("panel.scanning") : "+"
-              color: root.foreground
-              font.family: root.fontFamily
-              font.pixelSize: Style.font.title
-              font.bold: true
-              opacity: root.scanning ? 0.5 : 1
-              visible: !root.showingSetup
+            }
+          }
 
-              MouseArea {
-                anchors.fill: parent
-                anchors.margins: Style.space(4)
-                enabled: !root.scanning
-                cursorShape: Qt.PointingHandCursor
-                onClicked: root.addCode()
+          // ---------- add a code ----------
+          // The first row of the list: the code is scanned and the Ente Auth
+          // app imports it.
+          CursorSurface {
+            id: addRow
+            width: parent.width
+            height: Style.space(34)
+            visible: root.visibleAccounts.length > 0
+            hasCursor: root.cursorActive && root.cursorIndex < 0
+            foreground: root.foreground
+            accent: root.accent
+
+            RowLayout {
+              anchors.left: parent.left
+              anchors.right: parent.right
+              anchors.verticalCenter: parent.verticalCenter
+              anchors.leftMargin: Style.space(8)
+              anchors.rightMargin: Style.space(8)
+              spacing: Style.space(10)
+
+              Text {
+                textFormat: Text.PlainText
+                // The Nerd Font plus, like the one the VPN plugin uses.
+                // Four hex digits are not enough for this one: \uF041 would
+                // be the glyph and the 5 the next character.
+                text: "\u{F0415}"
+                color: root.accent
+                font.family: root.fontFamily
+                font.pixelSize: Style.font.icon
+                Layout.preferredWidth: Style.space(24)
+                horizontalAlignment: Text.AlignHCenter
               }
+
+              Text {
+                Layout.fillWidth: true
+                textFormat: Text.PlainText
+                text: strings.t("panel.addCode")
+                color: root.foreground
+                font.family: root.fontFamily
+                font.pixelSize: Style.font.body
+              }
+
+              Text {
+                textFormat: Text.PlainText
+                text: "ctrl-k"
+                color: root.dim
+                font.family: root.fontFamily
+                font.pixelSize: Style.font.caption
+              }
+            }
+
+            MouseArea {
+              anchors.fill: parent
+              hoverEnabled: true
+              cursorShape: Qt.PointingHandCursor
+              onEntered: {
+                root.cursorActive = true
+                root.cursorIndex = -1
+              }
+              onClicked: root.addCode()
             }
           }
 

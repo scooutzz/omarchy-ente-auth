@@ -65,9 +65,10 @@ omarchy bar move enteauth.bar --section left
 
 ## Adding a code
 
-Click **+** in the panel header. The screen freezes, you drag over the QR
-code, and the Ente Auth app imports it — the codes live in the app's vault,
-and the CLI reads them from there.
+**Add code** is the first row of the list. Click it, or walk to it with
+`Ctrl-k` and press Enter. The screen freezes, you drag over the QR code, and
+the Ente Auth app imports it — the codes live in the app's vault, and the CLI
+reads them from there.
 
 The QR code is decoded by Omarchy's own capture command, which puts the
 result in the clipboard marked sensitive, because a QR code carries a secret.

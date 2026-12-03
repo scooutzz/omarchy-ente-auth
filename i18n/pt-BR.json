@@ -6,6 +6,7 @@
     "other": "%1 contas"
   },
   "panel.search": "Buscar contas",
+  "panel.addCode": "Adicionar código",
   "panel.seconds": "%1s",
   "panel.scanning": "…",
   "panel.scanFailed": "Não foi possível ler o QR code",
