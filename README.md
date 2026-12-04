@@ -151,4 +151,4 @@ still shows the codes from the last sync, marked as offline.
 
 ## License
 
-MIT
+AGPL-3.0, like the Ente client whose crypto this plugin reuses.

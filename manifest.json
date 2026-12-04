@@ -4,7 +4,7 @@
   "name": "Ente Auth",
   "version": "0.1.0",
   "author": "Fabio de Almeida",
-  "license": "MIT",
+  "license": "AGPL-3.0",
   "description": "Two-factor codes from Ente Auth in the Omarchy bar.",
   "kinds": [
     "bar-widget"
