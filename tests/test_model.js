@@ -11,7 +11,10 @@ const path = require("path")
 const source = fs.readFileSync(path.join(__dirname, "..", "Model.js"), "utf8")
 const scope = {}
 const names = [
-  "cleanText", "cleanSecret", "filterAccounts",
+  "cleanText", "cleanOtp", "cleanSecret", "isSafeId",
+  "normalizeAccounts", "filterAccounts",
+  "parseTimestamp", "remainingSeconds", "remainingFraction",
+  "classifyError", "parseJson", "parseAccountList", "parseCode",
   "parseOtpAuthUri", "buildOtpAuthUri"
 ]
 // eslint-disable-next-line no-eval
@@ -34,22 +37,37 @@ function check(name, actual, expected) {
 // ---- text ----------------------------------------------------------------
 
 check("cleanText strips control characters", scope.cleanText("a\nb\u0000c"), "abc")
-check("cleanText cuts long names", scope.cleanText("x".repeat(300)).length, 200)
+check("cleanText cuts long names", scope.cleanText("x".repeat(200), 10).length, 10)
 check("cleanSecret upper cases and drops spaces", scope.cleanSecret("jbsw y3dp ehpk 3pxp"), "JBSWY3DPEHPK3PXP")
-check("cleanSecret refuses a key that is not base32", scope.cleanSecret("not base32!"), "")
-check("cleanSecret refuses an empty key", scope.cleanSecret(""), "")
+check("cleanSecret rejects a non base32 secret", scope.cleanSecret("not-base32!"), "")
+check("isSafeId takes a uuid", scope.isSafeId("17903f98-6c03-403d-b74a-efbb6dad1e8b"), true)
+check("isSafeId refuses a shell word", scope.isSafeId("a; rm -rf /"), false)
 
 // ---- accounts ------------------------------------------------------------
 
-const accounts = [
-  { id: "a1", name: "GitHub", username: "alice@example.com", code: "123456" },
-  { id: "a2", name: "Contabo", username: "Fabio", code: "654321" }
-]
-check("filterAccounts keeps everything without a query", scope.filterAccounts(accounts, "").length, 2)
-check("filterAccounts matches the name", scope.filterAccounts(accounts, "contabo").length, 1)
-check("filterAccounts matches the account", scope.filterAccounts(accounts, "alice").length, 1)
-check("filterAccounts matches the identifier", scope.filterAccounts(accounts, "a2").length, 1)
-check("filterAccounts finds nothing for a stranger", scope.filterAccounts(accounts, "zzz").length, 0)
+const accounts = scope.normalizeAccounts([
+  { id: "a1", name: "GitHub (alice@example.com)", issuer: "GitHub", accountName: "alice@example.com", type: "totp" },
+  { id: "bad id!", name: "Nope", issuer: "Nope" },
+  { id: "a2", name: "Contabo (Fabio)", issuer: "Contabo", accountName: "Fabio", type: "totp" }
+])
+check("normalizeAccounts drops an unusable id", accounts.length, 2)
+check("normalizeAccounts builds the label", accounts[0].label, "GitHub · alice@example.com")
+check("filterAccounts matches the issuer", scope.filterAccounts(accounts, "contabo").length, 1)
+check("filterAccounts matches the account name", scope.filterAccounts(accounts, "alice").length, 1)
+check("filterAccounts with an empty query keeps all", scope.filterAccounts(accounts, "").length, 2)
+
+// ---- time ----------------------------------------------------------------
+
+check("parseTimestamp reads an ISO date", scope.parseTimestamp("2026-12-02T21:27:00Z"), Date.UTC(2026, 11, 2, 21, 27, 0))
+check("remainingSeconds counts down", scope.remainingSeconds(Date.UTC(2026, 11, 2, 21, 27, 0), Date.UTC(2026, 11, 2, 21, 26, 30)), 30)
+check("remainingSeconds never goes below zero", scope.remainingSeconds(Date.UTC(2026, 11, 2, 21, 27, 0), Date.UTC(2026, 11, 2, 21, 30, 0)), 0)
+check("remainingFraction is a fraction", scope.remainingFraction(Date.UTC(2026, 11, 2, 21, 27, 0), Date.UTC(2026, 11, 2, 21, 26, 30), 30), 1)
+
+// ---- errors --------------------------------------------------------------
+
+check("classifyError knows a signed out CLI", scope.classifyError("Error: no accounts; use account login --app <APP>"), "signed-out")
+check("classifyError knows an offline CLI", scope.classifyError("Error: connection refused"), "offline")
+check("classifyError falls back to an error", scope.classifyError("Error: something else"), "error")
 
 // ---- otpauth links -------------------------------------------------------
 

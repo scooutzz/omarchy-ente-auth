@@ -4,13 +4,13 @@ import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
 
-// The bar button for Bitwarden.
+// The bar button for Ente Auth.
 //
 // The widget is an icon only: the codes live in the panel, and the bar keeps
 // them out of sight until they are asked for.
 BarWidget {
   id: root
-  moduleName: "bitwarden.bar"
+  moduleName: "enteauth.bar"
 
   Commons.Translations {
     id: strings
@@ -37,13 +37,18 @@ BarWidget {
     if (panelLoader.item && panelLoader.item.copyIndex) panelLoader.item.copyIndex(index)
   }
 
+  // Opens the form that adds a code.
+  function add() {
+    if (panelLoader.item && panelLoader.item.openForm) panelLoader.item.openForm()
+  }
+
   // The panel knows whether the widget is ready to work; the bar shows that
-  // in the icon, so a missing CLI or a locked vault is noticed without
+  // in the icon, so a missing CLI or a missing session is noticed without
   // opening the panel.
   readonly property string status: panelLoader.item && panelLoader.item.bridge
     ? panelLoader.item.bridge.status
     : "unknown"
-  readonly property bool needsSetup: status === "no-cli" || status === "logged-out" || status === "locked"
+  readonly property bool needsSetup: status === "no-cli" || status === "signed-out"
 
   // Forwarded so this widget can stand in for the panel as the bar's popout
   // identity.
@@ -80,7 +85,7 @@ BarWidget {
   }
 
   ShellIpc {
-    target: "bitwarden.bar"
+    target: "enteauth.bar"
 
     function open(): void { root.open() }
     function close(): void { root.close() }
@@ -89,6 +94,7 @@ BarWidget {
     function toggle(): void { root.togglePanel() }
     function refresh(): void { root.broadcast("refresh") }
     function copy(index: int): void { root.copyIndex(index) }
+    function add(): void { root.add() }
   }
 
   BarIconButton {
@@ -98,7 +104,7 @@ BarWidget {
     // oct-key
     text: "\uF43D"
     // The icon lights up while the widget still needs something from the
-    // user: the CLI is missing, or the vault is locked.
+    // user: the CLI is missing, or there is no session yet.
     active: root.needsSetup
     tooltipText: strings.t("bar.tooltip")
     onPressed: function(b) { root.togglePanel() }

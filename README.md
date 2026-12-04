@@ -1,109 +1,120 @@
-# Bitwarden for Omarchy
+# Ente Auth for Omarchy
 
-Your [Bitwarden](https://bitwarden.com) two-factor codes in the Omarchy bar.
+Your [Ente Auth](https://ente.io/auth) two-factor codes in the Omarchy bar.
 
 The bar carries a single key icon. Click it and a panel opens with every
-login that carries a key, the code it holds right now, and the seconds left
-before that code changes. Click a code — or press Enter — and it is copied.
+account, its current code, and the seconds left before that code changes.
+Click a code — or press Enter — and it is copied, and the panel steps aside.
 
 ## How it gets the codes
 
-The plugin talks to the official [Bitwarden CLI](https://bitwarden.com/help/cli/).
-The CLI holds the vault key and computes the codes; a small helper process
-wraps it and hands the widget nothing but a code and the seconds it has left.
+The plugin talks to the official [Ente CLI](https://ente.com/help/cli). The
+CLI is the only thing that ever holds your account secrets: it decrypts them
+and hands back a finished code. The plugin never sees a secret, and no code is
+written to disk.
 
 ```
-bw list items                # the logins that carry a key
-bw get totp <id>             # the code of one login
-bw create item               # a new login with a key
-bw edit item <id>            # a change
-bw delete item <id>          # to the trash, where it stays thirty days
+ente auth code list --json --no-input     # the accounts
+ente auth code view <id> --json --no-input # one code and its expiry
 ```
-
-The codes are computed from the keys the vault holds, so refreshing them
-costs nothing: the countdown and the changeover are instant.
 
 ## Requirements
 
-The Bitwarden CLI, on your `PATH`:
+The Ente CLI, on your `PATH`. The panel offers to install it for you — it
+opens a floating terminal that fetches the current release, no root and no
+password needed:
 
 ```sh
-npm install -g @bitwarden/cli
+mkdir -p $HOME/.local/bin
+url=$(curl -fsSL https://api.github.com/repos/ente/ente/releases/latest \
+  | grep -o 'https://[^"]*linux-amd64.tar.gz' | head -1)
+curl -fsSL $url | tar xz -C $HOME/.local/bin
 ```
 
-The panel offers this too: it opens a floating terminal that installs it.
-
-A signed-in session:
+The AUR package works too, and the plugin falls back to it:
 
 ```sh
-bw login          # once, if the CLI does not know your account yet
+omarchy pkg aur add ente-cli-bin
 ```
+
+A copy of the CLI installed for the user (`~/.local/bin/ente`) is preferred
+over the one the system has, so a release and an older package can live side
+by side.
+
+Then sign in once. The panel offers this as well, in a floating terminal:
+
+```sh
+ente account login --app auth
+```
+
+The codes themselves are still managed in the Ente Auth app; the CLI only
+reads them.
 
 ## Install
 
 ```sh
-omarchy plugin add git@github.com:scooutzz/omarchy-bitwarden-auth.git
+omarchy plugin add git@github.com:scooutzz/omarchy-ente-auth.git
 ```
 
 The widget lands in the right-hand section of the bar. Move it wherever you
 like with:
 
 ```sh
-omarchy bar move bitwarden.bar --section left
+omarchy bar move enteauth.bar --section left
 ```
 
-## Using it
+## Adding a code
 
-The panel opens on the list. The vault is unlocked from the panel itself: the
-**MASTER PASSWORD** field asks for it, hands it to the CLI over its standard
-input, and forgets it. The session key stays in the helper process and never
-touches the disk.
+**Add code** is the first row of the list, and `Ctrl-n` opens the same form
+from anywhere in the panel.
 
-Unlocking in the panel invalidates the session of any other Bitwarden CLI
-you have open, so unlock in one place or the other.
-
-| Key | What it does |
-| --- | --- |
-| `Ctrl-j` / `Ctrl-k` | Move between logins |
-| `Up` / `Down` | Move between logins |
-| `Enter` | Copy the selected code |
-| `Ctrl-n` | Open the form that adds a code |
-| `Ctrl-e` | Edit the selected login |
-| `Ctrl-x` | Delete the selected login |
-| `Esc` | Close the panel (in the form: go back to the list) |
-
-Typing filters the logins: the first character opens the search line and
-goes in.
-
-### Adding a code
-
-**Add code** is the first row of the list, and `Ctrl-n` opens the same form.
-The form carries the fields Bitwarden keeps: the name, the account, the key
-and the notes.
+The form carries the fields the Ente Auth app has: the type (TOTP, HOTP or
+Steam), the issuer, the account and the secret. The algorithm, the number of
+digits and the period sit behind **Advanced**, because they are almost always
+the defaults.
 
 The QR button in the corner scans a QR code on the screen: the screen freezes,
 you drag over the code, and the form fills itself in. What it reads can be
 corrected before the code is added.
 
-The QR is decoded by the same steps Omarchy's own capture command uses, but
-the result comes to the widget instead of going through the clipboard: a QR
-code carries a secret, and a link left in the clipboard is a secret left
-behind.
+**Add** hands the `otpauth://` link to the Ente Auth app, which imports it
+into the vault — the codes live in the app's vault, and the CLI reads them
+from there.
 
-### Editing and deleting
-
-`Ctrl-e` opens the form with the login in it; the key stays in the vault, so
-the field is empty unless a new one is typed in. `Ctrl-x` asks before it
-sends the login to the trash, where it stays for thirty days.
+If the app is not signed in, it says so and the code is not added.
 
 ## Settings
 
 | Setting | What it does |
 | --- | --- |
 | `clearClipboardAfter` | How long a copied code stays in the clipboard, in seconds (30 by default, 0 keeps it). |
+| `refreshSeconds` | How often the codes are refreshed while the panel is open (25s by default). |
+| `cliPath` | Path to the `ente` binary, when it is not on your `PATH`. |
 
 Settings live in `~/.config/omarchy/shell.json` under the widget's entry, and
 can also be changed from the Omarchy settings panel.
+
+## Keyboard
+
+| Key | What it does |
+| --- | --- |
+| `Ctrl-j` / `Ctrl-k` | Move between accounts |
+| `Up` / `Down` | Move between accounts |
+| `Ctrl-n` | Open the form that adds a code |
+| `Enter` | Copy the selected code |
+| `Esc` | Close the panel (in the form: go back to the list) |
+
+Typing filters the accounts, so the search line takes the focus as soon as the
+panel opens.
+
+The widget also answers on the shell's socket, which is handy for a
+keybinding:
+
+```sh
+omarchy-shell enteauth.bar add              # open the form that adds a code
+omarchy-shell enteauth.bar copy 0           # copy the first code
+omarchy-shell enteauth.bar refresh          # sync again
+```
 
 ## Security
 
@@ -112,30 +123,19 @@ can also be changed from the Omarchy settings panel.
   the clipboard still holds that code, never a copy of your own.
 - **The process list.** The code is handed to `wl-copy` over its standard
   input, so it never appears in a command line that anything on the machine
-  could read. The master password goes to the CLI over its standard input
-  too.
-- **The disk.** Nothing is written: no code, no key, no session. The keys
-  live in the helper process and in the vault.
-- **Untrusted text.** Login names come from a server. They are length limited,
-  stripped of control characters and always rendered as plain text.
-
-## Coming from Ente Auth
-
-The codes of an Ente Auth vault can be moved over in one go:
-
-```sh
-export BW_SESSION=$(bw unlock --raw)
-python3 tools/migrate-ente-to-bitwarden.py
-```
-
-Codes that are already in Bitwarden are left alone.
+  could read. The one exception is the import: the Ente Auth app takes the
+  `otpauth://` link as an argument, which is how the app receives it, and the
+  link is cleared from the clipboard right after.
+- **The disk.** Nothing is written: no code, no secret, no cache file. The
+  CLI keeps its own encrypted cache where it keeps it.
+- **Untrusted text.** Account names come from a server. They are length
+  limited, stripped of control characters and always rendered as plain text.
 
 ## Development
 
 ```sh
-omarchy plugin validate ~/.config/omarchy/plugins/bitwarden.bar
+omarchy plugin validate ~/.config/omarchy/plugins/enteauth.bar
 python3 tests/test_catalogs.py
-python3 tests/test_helper.py
 node tests/test_model.js
 ```
 
@@ -145,6 +145,9 @@ does not show up:
 ```sh
 omarchy-shell shell rescanPlugins
 ```
+
+The Ente CLI caches its codes locally, so a panel opened without a network
+still shows the codes from the last sync, marked as offline.
 
 ## License
 

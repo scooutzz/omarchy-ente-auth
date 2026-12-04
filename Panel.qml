@@ -7,15 +7,19 @@ import qs.Commons as Commons
 import qs.Ui
 import "Model.js" as Model
 
-// The Bitwarden panel: every login that carries a key, the code it holds
-// right now, and the seconds it has left.
+// The Ente Auth panel: every account, the code it currently holds, and the
+// seconds left before that code changes.
 //
-// The codes come from the helper, which talks to the Bitwarden CLI. The
-// vault session key stays in the helper: this panel only ever sees a code.
+// The codes are read from the Ente CLI, which is the only holder of the
+// account secrets. This panel never sees a secret, and a copied code is
+// marked sensitive so Omarchy's clipboard history leaves it out.
+//
+// Adding a code is the app's job, not the CLI's: the panel hands the app an
+// otpauth:// link, and the app imports it into the vault.
 Panel {
   id: root
-  moduleName: "bitwarden.bar"
-  ipcTarget: "bitwarden.bar"
+  moduleName: "enteauth.bar"
+  ipcTarget: "enteauth.bar"
   // The bar widget owns the single IPC handler this target allows.
   manageIpc: false
 
@@ -31,44 +35,53 @@ Panel {
 
   // ---- state -------------------------------------------------------------
 
-  // "" is the list, "form" is the form that adds or changes a code.
+  // "" is the list of accounts, "add" is the form that adds one.
   property string view: ""
+
   property string filterText: ""
   property int cursorIndex: 0
   property bool cursorActive: false
   property string copiedValue: ""
   property double nowMs: Date.now()
-  property double accountsAt: 0
+  property bool scanning: false
+  property int accountsBeforeAdd: 0
 
-  // The form.
-  property string formMode: "add"     // add | edit
-  property string formName: ""
-  property string formUsername: ""
+  // ---- the form ----------------------------------------------------------
+
+  property string formIssuer: ""
+  property string formAccount: ""
   property string formSecret: ""
-  property string formNotes: ""
+  property string formType: "totp"
+  property string formAlgorithm: "SHA1"
+  property string formDigits: "6"
+  property string formPeriod: "30"
   property string formError: ""
-  property string editingId: ""
+  property bool formAdvanced: false
 
-  // The unlock.
-  property string unlockPassword: ""
-  property string unlockError: ""
-
-  // The delete that waits for a yes.
-  property string pendingDeleteId: ""
-  property string pendingDeleteName: ""
-
+  readonly property int clearAfterSeconds: Math.max(0, Number(root.setting("clearClipboardAfter", 30)))
   readonly property color foreground: bar ? bar.foreground : Commons.Color.foreground
   readonly property color urgent: bar ? bar.urgent : Commons.Color.urgent
   readonly property color accent: Commons.Color.accent
   readonly property color dim: Qt.darker(foreground, 1.5)
   readonly property string fontFamily: bar ? bar.fontFamily : Style.font.family
 
-  readonly property var bridge: BwBridge {}
   readonly property var visibleAccounts: Model.filterAccounts(bridge.accounts, filterText)
 
-  // The widget is ready when the vault is open and the codes are there.
-  readonly property bool ready: bridge.status === "ready"
-  readonly property bool showSearch: root.ready
+  // There is nothing to search while the widget cannot read any codes yet.
+  readonly property bool showSearch: !root.bridge.cliMissing && !root.bridge.signedOut
+
+  // What the panel offers when there is nothing to show yet: installing the
+  // CLI, signing in, or trying again.
+  readonly property var setupActions: root.buildSetupActions()
+  readonly property bool showingSetup: root.visibleAccounts.length === 0 && root.setupActions.length > 0
+  readonly property var listView: panel.loadedContent ? panel.loadedContent.listView : null
+
+  // The bridge does the talking to the CLI. It only works while the panel is
+  // open, so a closed panel costs nothing.
+  property var bridge: EnteBridge {
+    configuredPath: String(root.setting("cliPath", ""))
+    refreshSeconds: Math.max(10, Number(root.setting("refreshSeconds", 25)))
+  }
 
   // ---- lifecycle ---------------------------------------------------------
 
@@ -85,14 +98,23 @@ Panel {
       root.clearSearch()
       root.bridge.start()
     } else {
+      root.bridge.stop()
       root.cursorActive = false
-      root.view = ""
+      // Nothing of the form survives the closing: the next visit starts
+      // from an empty form and the list.
       root.resetForm()
     }
   }
 
   function refresh() {
-    root.bridge.refresh()
+    if (!root.opened) return
+    if (root.bridge.cliMissing) {
+      root.bridge.cliResolved = false
+      root.bridge.resolve()
+      return
+    }
+    root.bridge.refreshList()
+    root.bridge.requestCodes(true)
   }
 
   // The search line is cleared when the panel opens: a filter left over from
@@ -103,24 +125,20 @@ Panel {
     if (input) input.text = ""
   }
 
-  // Typing starts the search: the first character opens the line and goes
-  // in.
-  function startSearch(character) {
-    if (!root.ready) return
-    var input = panel.loadedContent ? panel.loadedContent.searchInput : null
-    if (!input) return
-    input.forceActiveFocus()
-    input.text = root.filterText + character
-    root.filterText = input.text
-    root.cursorIndex = 0
-  }
-
   // ---- cursor ------------------------------------------------------------
 
   function moveCursor(delta) {
-    var count = root.visibleAccounts.length
-    if (count === 0) return
-    root.cursorIndex = Math.max(0, Math.min(count - 1, root.cursorIndex + delta))
+    if (root.showingSetup) {
+      var count = root.setupActions.length
+      if (count === 0) return
+      root.cursorIndex = Math.max(0, Math.min(count - 1, root.cursorIndex + delta))
+      root.cursorActive = true
+      return
+    }
+    // The add row sits above the accounts and takes the index -1.
+    var accounts = root.visibleAccounts.length
+    if (accounts === 0) return
+    root.cursorIndex = Math.max(-1, Math.min(accounts - 1, root.cursorIndex + delta))
     root.cursorActive = true
     Qt.callLater(root.scrollCursorIntoView)
   }
@@ -137,121 +155,131 @@ Panel {
   }
 
   function activateSelected() {
-    if (root.view === "form") {
-      root.submitForm()
+    if (root.showingSetup) {
+      var action = root.setupActions[root.cursorIndex]
+      if (action) root.runSetupAction(action)
       return
     }
-    if (!root.ready) {
-      root.runSetupAction()
+    // The add row opens the form.
+    if (root.cursorIndex < 0) {
+      root.openForm()
       return
     }
     var account = root.visibleAccounts[root.cursorIndex]
     if (account) root.copyAccount(account.id)
   }
 
-  // ---- the codes ---------------------------------------------------------
-
-  // The helper answers with the seconds a code has left; the panel counts
-  // them down from there.
-  function secondsLeft(account) {
-    if (!account) return 0
-    var elapsed = Math.floor((root.nowMs - root.accountsAt) / 1000)
-    var left = Number(account.expiresIn || 0) - elapsed
-    return left > 0 ? left : 0
-  }
-
-  function copyAccount(id) {
-    var account = root.accountFor(id)
-    if (!account || !account.code) return
-    root.copyToClipboard(account.code)
-    root.copiedValue = account.code
-    clearTimer.restart()
-    // The code is in the clipboard now; the panel has done its job.
-    root.close()
-  }
-
-  function accountFor(id) {
-    for (var i = 0; i < root.bridge.accounts.length; i++) {
-      if (root.bridge.accounts[i] && root.bridge.accounts[i].id === id) return root.bridge.accounts[i]
-    }
-    return null
-  }
-
   // ---- the form ----------------------------------------------------------
 
-  function openForm(account) {
-    root.formMode = account ? "edit" : "add"
-    root.editingId = account ? account.id : ""
-    root.formName = account ? account.name : ""
-    root.formUsername = account ? account.username : ""
-    // The key stays in the vault: the field is empty unless a new one is
-    // typed in.
-    root.formSecret = ""
-    root.formNotes = ""
+  function openForm() {
+    root.view = "add"
     root.formError = ""
-    root.view = "form"
     root.cursorActive = false
     Qt.callLater(root.focusFirstField)
   }
 
   function closeForm() {
     root.view = ""
-    root.resetForm()
+    root.formError = ""
     root.cursorActive = true
+    // The focus has to go back to the search line, or the keys would land
+    // in a field that is not on screen any more.
     Qt.callLater(root.focusSearch)
   }
 
+  // An empty form, and the list as the view: where the panel starts, and
+  // where it comes back to when it closes.
   function resetForm() {
-    root.formMode = "add"
-    root.editingId = ""
-    root.formName = ""
-    root.formUsername = ""
+    root.view = ""
+    root.scanning = false
+    root.formIssuer = ""
+    root.formAccount = ""
     root.formSecret = ""
-    root.formNotes = ""
+    root.formType = "totp"
+    root.formAlgorithm = "SHA1"
+    root.formDigits = "6"
+    root.formPeriod = "30"
     root.formError = ""
-  }
-
-  function focusFirstField() {
-    var form = panel.loadedContent ? panel.loadedContent.form : null
-    if (form && form.focusName) form.focusName()
+    root.formAdvanced = false
   }
 
   function focusSearch() {
+    if (!root.showSearch) return
     var input = panel.loadedContent ? panel.loadedContent.searchInput : null
     if (input) input.forceActiveFocus()
   }
 
-  function submitForm() {
-    if (root.formMode === "edit") {
-      var fields = {
-        name: root.formName,
-        username: root.formUsername,
-        notes: root.formNotes
-      }
-      if (root.formSecret !== "") fields.secret = root.formSecret
-      root.bridge.edit(root.editingId, fields)
-    } else {
-      if (root.formSecret === "") {
-        root.formError = strings.t("form.secretRequired")
-        return
-      }
-      root.bridge.add({
-        name: root.formName,
-        username: root.formUsername,
-        secret: root.formSecret,
-        notes: root.formNotes
-      })
-    }
-    root.view = ""
-    root.resetForm()
+  function focusFirstField() {
+    var field = panel.loadedContent ? panel.loadedContent.issuerInput : null
+    if (field) field.forceActiveFocus()
   }
+
+  // The link the app imports. Nothing is handed over without a secret.
+  function buildUri() {
+    var uri = Model.buildOtpAuthUri({
+      issuer: root.formIssuer,
+      account: root.formAccount,
+      secret: root.formSecret,
+      type: root.formType,
+      algorithm: root.formAlgorithm,
+      digits: root.formDigits,
+      period: root.formPeriod
+    })
+    if (uri === "") {
+      root.formError = strings.t("form.secretRequired")
+      return ""
+    }
+    root.formError = ""
+    return uri
+  }
+
+  function submitForm() {
+    var uri = root.buildUri()
+    if (uri === "") return
+    root.accountsBeforeAdd = root.bridge.accounts.length
+    addProc.command = ["enteauth", uri]
+    addProc.running = true
+    root.closeForm()
+    // The app syncs the new code to the server; the list follows a moment
+    // later.
+    root.refreshLater.restart()
+  }
+
+  // The new code reaches the server a moment after the app imported it.
+  Timer {
+    id: addRefreshTimer
+    interval: 6000
+    repeat: false
+    onTriggered: {
+      root.scanning = false
+      root.bridge.refreshList()
+      root.bridge.requestCodes(true)
+      // The app was asked to import the code. If the vault did not grow, it
+      // did not: the usual reason is an app that is not signed in.
+      if (root.accountsBeforeAdd > 0 && root.bridge.accounts.length <= root.accountsBeforeAdd) {
+        root.notifyNotAdded()
+      }
+      root.accountsBeforeAdd = 0
+    }
+  }
+
+  function notifyNotAdded() {
+    notifyProc.command = [
+      "omarchy-notification-send", "-g", "󰐲", "-u", "critical",
+      strings.t("panel.notAdded"), strings.t("panel.notAddedHint")
+    ]
+    notifyProc.running = true
+  }
+
+  // ---- add a code -------------------------------------------------------
 
   // The QR code on the screen: the screen freezes, the user drags over the
   // code, and the decoded link comes straight to the widget.
   //
   // Omarchy's own capture command would put the link in the clipboard,
   // which leaves a secret behind and could hand over a link from an earlier
-  // scan. This runs the same steps and prints the link instead.
+  // scan when the selection is cancelled. This runs the same steps and
+  // prints the link instead.
   readonly property string captureScript: [
     "sel=''; tmp=$(mktemp); hp=''; sp=''",
     "cleanup() { [ -n \"$hp\" ] && kill \"$hp\" 2>/dev/null; [ -n \"$sp\" ] && kill \"$sp\" 2>/dev/null; rm -f \"$tmp\"; }",
@@ -264,8 +292,6 @@ Panel {
     "[ -z \"$sel\" ] && exit 1",
     "grim -g \"$sel\" - 2>/dev/null | zbarimg -q --raw -Sdisable -Sqrcode.enable - 2>/dev/null"
   ].join("; ")
-
-  property bool scanning: false
 
   function scanQrCode() {
     if (root.scanning) return
@@ -299,19 +325,24 @@ Panel {
       root.formError = strings.t("form.notAnOtpLink")
       return
     }
-    // A scanned code fills the form, where it can be read and corrected
-    // before it is added.
+    root.fillFormFromUri(uri)
+  }
+
+  // A scanned code fills the form, where it can be read and corrected
+  // before it is added.
+  function fillFormFromUri(uri) {
     var parsed = Model.parseOtpAuthUri(uri)
     if (!parsed) {
       root.formError = strings.t("form.notAnOtpLink")
       return
     }
-    root.formMode = "add"
-    root.editingId = ""
-    root.formName = parsed.issuer || parsed.account
-    root.formUsername = parsed.account
+    root.formType = parsed.type
+    root.formIssuer = parsed.issuer
+    root.formAccount = parsed.account
     root.formSecret = parsed.secret
-    root.formNotes = ""
+    root.formAlgorithm = parsed.algorithm
+    root.formDigits = parsed.digits
+    root.formPeriod = parsed.period
     root.formError = ""
   }
 
@@ -322,41 +353,69 @@ Panel {
       waitForEnd: true
       onStreamFinished: root.handleScannedCode(text)
     }
+    onExited: function(exitCode) {
+      scanTimeout.stop()
+      if (exitCode !== 0) {
+        root.scanning = false
+        root.formError = strings.t("form.scanFailed")
+      }
+    }
     stderr: StdioCollector {
       waitForEnd: true
       onStreamFinished: {
         var message = String(text || "").trim()
-        if (message !== "") console.warn("bitwarden", message)
+        if (message !== "") console.warn("ente-auth", message)
+      }
+    }
+  }
+
+  Process {
+    id: addProc
+    stderr: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: {
+        var message = String(text || "").trim()
+        if (message !== "") console.warn("ente-auth", message)
       }
     }
   }
 
   // ---- setup actions -----------------------------------------------------
 
-  // What is missing before the widget can show anything: the CLI, or a
-  // session. Each one opens a floating terminal, where the password prompt
-  // and the login prompt have somewhere to go.
-  readonly property var setupAction: {
-    if (root.bridge.status === "no-cli") {
-      return {
+  // The steps between a bare machine and a working panel. Each one opens a
+  // floating terminal, where the password prompt and the login prompt have
+  // somewhere to go.
+  function buildSetupActions() {
+    var actions = []
+    if (root.bridge.cliMissing) {
+      actions.push({
         id: "install",
         label: strings.t("action.install"),
-        terminal: "npm install -g @bitwarden/cli"
-      }
+        // The official release, installed for the user: no root, no
+        // password, and always the current version.
+        terminal: "mkdir -p $HOME/.local/bin; url=$(curl -fsSL https://api.github.com/repos/ente/ente/releases/latest | grep -o 'https://[^\"]*linux-amd64.tar.gz' | head -1); curl -fsSL $url | tar xz -C $HOME/.local/bin"
+      })
     }
-    if (root.bridge.status === "logged-out") {
-      return {
+    if (root.bridge.signedOut) {
+      actions.push({
         id: "login",
         label: strings.t("action.login"),
-        terminal: "bw login"
-      }
+        // The CLI that was found is the one that signs in.
+        terminal: (root.bridge.cliPath || "ente") + " account login --app auth"
+      })
     }
-    return null
+    if (root.bridge.status === "error" || root.bridge.status === "offline") {
+      actions.push({ id: "retry", label: strings.t("action.retry"), terminal: "" })
+    }
+    return actions
   }
 
-  function runSetupAction() {
-    var action = root.setupAction
+  function runSetupAction(action) {
     if (!action) return
+    if (action.id === "retry") {
+      root.refresh()
+      return
+    }
     setupProc.command = ["omarchy-launch-floating-terminal-with-presentation", action.terminal]
     setupProc.running = true
     // The terminal needs the keyboard, and the panel would take it away
@@ -370,7 +429,7 @@ Panel {
       waitForEnd: true
       onStreamFinished: {
         var message = String(text || "").trim()
-        if (message !== "") console.warn("bitwarden", message)
+        if (message !== "") console.warn("ente-auth", message)
       }
     }
   }
@@ -388,6 +447,16 @@ Panel {
     copyProc.command = ["sh", "-c", "IFS= read -r line; printf %s \"$line\" | wl-copy --sensitive"]
     copyProc.pending = value
     copyProc.running = true
+  }
+
+  function copyAccount(id) {
+    var code = root.bridge.codeFor(id)
+    if (!code) return
+    root.copyToClipboard(code.otp)
+    root.copiedValue = code.otp
+    clearTimer.restart()
+    // The code is in the clipboard now; the panel has done its job.
+    root.close()
   }
 
   // Clearing the clipboard only happens when it still holds the code that was
@@ -416,7 +485,7 @@ Panel {
       waitForEnd: true
       onStreamFinished: {
         var message = String(text || "").trim()
-        if (message !== "") console.warn("bitwarden", message)
+        if (message !== "") console.warn("ente-auth", message)
       }
     }
   }
@@ -438,35 +507,36 @@ Panel {
   // clipboard holds something else by then.
   Timer {
     id: clearTimer
-    interval: Math.max(0, Number(root.setting("clearClipboardAfter", 30))) * 1000
+    interval: root.clearAfterSeconds * 1000
     repeat: false
     onTriggered: root.clearCopiedValue()
   }
 
   // ---- helpers -----------------------------------------------------------
 
-  function secondsLabel(account) {
-    var left = root.secondsLeft(account)
+  function secondsLabel(code) {
+    if (!code) return ""
+    var left = Model.remainingSeconds(code.validUntil, root.nowMs)
     return strings.t("panel.seconds").arg(Commons.I18n.formatNumber(left))
   }
 
   // The title and the hint of the empty state, which is also where the
   // widget explains itself when it cannot work yet.
   function stateTitle() {
-    if (root.bridge.status === "no-cli") return strings.t("panel.noCli")
-    if (root.bridge.status === "logged-out") return strings.t("panel.loggedOut")
+    if (root.bridge.cliMissing) return strings.t("panel.noCli")
+    if (root.bridge.signedOut) return strings.t("panel.signedOut")
     if (root.bridge.status === "error") return strings.t("panel.error")
-    if (root.bridge.status === "locked") return strings.t("panel.locked")
+    if (root.bridge.status === "offline") return strings.t("panel.offline")
     if (root.bridge.busy) return strings.t("panel.loading")
     if (root.filterText !== "") return strings.t("panel.noMatches").arg(root.filterText)
     return strings.t("panel.empty")
   }
 
   function stateHint() {
-    if (root.bridge.status === "no-cli") return strings.t("panel.noCliHint")
-    if (root.bridge.status === "logged-out") return strings.t("panel.loggedOutHint")
+    if (root.bridge.cliMissing) return strings.t("panel.noCliHint")
+    if (root.bridge.signedOut) return strings.t("panel.signedOutHint")
     if (root.bridge.status === "error") return root.bridge.errorText !== "" ? root.bridge.errorText : strings.t("panel.retryHint")
-    if (root.bridge.status === "locked") return strings.t("panel.lockedHint")
+    if (root.bridge.status === "offline") return strings.t("panel.offlineHint")
     if (root.bridge.busy) return strings.t("panel.loading")
     if (root.filterText !== "") return strings.t("panel.noMatchesHint")
     return strings.t("panel.emptyHint")
@@ -480,72 +550,51 @@ Panel {
     owner: root.barIdentity
     bar: root.bar
     open: root.opened
+    // The search line takes the focus, so typing filters right away. In the
+    // form the first field takes it, so the typing goes into the form.
+    focusTarget: panel.loadedContent
+      ? (root.view === "add"
+        ? panel.loadedContent.issuerInput
+        : (root.showSearch ? panel.loadedContent.searchInput : panel.loadedContent))
+      : null
     contentWidth: panel.fittedContentWidth(Style.space(380))
     contentHeight: panel.fittedContentHeight(panel.loadedContentHeight)
-    // The keyboard goes to the password field while the vault is locked, and
-    // to the panel itself otherwise: typing then starts the search.
-    focusTarget: panel.loadedContent
-      ? (root.bridge.status === "locked" ? panel.loadedContent.unlockInput : panel.loadedContent)
-      : null
 
     content: Component {
       Item {
         id: contentRoot
         property alias listView: accountList
         property alias searchInput: searchInput
-        property alias form: formColumn
-        property alias unlockInput: passwordInput
+        property alias issuerInput: issuerField
 
         anchors.fill: parent
-        focus: true
-        implicitHeight: root.view === "form" ? formArea.implicitHeight : listColumn.implicitHeight
+        // The form is the field column and the footer under it; the list is
+        // its own column.
+        implicitHeight: root.view === "add" ? formArea.implicitHeight : listColumn.implicitHeight
 
         // Every key comes here first, because the search line forwards them.
         // The ones this takes are the navigation keys; the rest are typed
         // into the search.
         Keys.priority: Keys.BeforeItem
         Keys.onPressed: function(event) {
-          // Ctrl-j and Ctrl-k walk the list without disturbing the search.
+          // Ctrl-n opens the form that adds a code.
           if (event.modifiers & Qt.ControlModifier) {
+            if (event.key === Qt.Key_N) {
+              if (root.view !== "add") root.openForm()
+              event.accepted = true
+              return
+            }
             if (event.key === Qt.Key_J) { root.moveCursor(1); event.accepted = true; return }
             if (event.key === Qt.Key_K) { root.moveCursor(-1); event.accepted = true; return }
-            if (event.key === Qt.Key_N) {
-              if (root.view !== "form") root.openForm(null)
-              event.accepted = true
-              return
-            }
-            if (event.key === Qt.Key_E) {
-              var account = root.visibleAccounts[root.cursorIndex]
-              if (account) root.openForm(account)
-              event.accepted = true
-              return
-            }
-            if (event.key === Qt.Key_X) {
-              var target = root.visibleAccounts[root.cursorIndex]
-              if (target) {
-                root.pendingDeleteId = target.id
-                root.pendingDeleteName = target.name
-              }
-              event.accepted = true
-              return
-            }
           }
           if (event.key === Qt.Key_Up) { root.moveCursor(-1); event.accepted = true; return }
           if (event.key === Qt.Key_Down) { root.moveCursor(1); event.accepted = true; return }
           if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) { root.activateSelected(); event.accepted = true; return }
           if (event.key === Qt.Key_Escape) {
             // In the form, Escape goes back to the list; in the list it
-            // clears the search, and closes the panel when there is none.
-            if (root.view === "form") root.closeForm()
-            else if (root.filterText !== "") root.clearSearch()
+            // closes the panel.
+            if (root.view === "add") root.closeForm()
             else root.close()
-            event.accepted = true
-            return
-          }
-          // A printable character starts the search.
-          if (!(event.modifiers & (Qt.AltModifier | Qt.ControlModifier | Qt.MetaModifier)) &&
-              event.text && event.text.length === 1 && root.ready && root.view !== "form") {
-            root.startSearch(event.text)
             event.accepted = true
             return
           }
@@ -556,7 +605,7 @@ Panel {
           id: listColumn
           anchors.left: parent.left
           anchors.right: parent.right
-          visible: root.view !== "form"
+          visible: root.view !== "add"
           spacing: Style.space(10)
 
           // ---------- header ----------
@@ -589,45 +638,13 @@ Panel {
             }
           }
 
-          // ---------- the unlock ----------
-          Column {
-            width: parent.width
-            spacing: Style.space(8)
-            visible: root.bridge.status === "locked"
-
-            FieldLabel { text: strings.t("panel.masterPassword") }
-            FormField {
-              id: passwordInput
-              password: true
-              placeholderText: strings.t("panel.masterPasswordPlaceholder")
-              text: root.unlockPassword
-              onTextChanged: root.unlockPassword = text
-              onAccepted: {
-                root.bridge.unlock(root.unlockPassword)
-                root.unlockPassword = ""
-                text = ""
-              }
-            }
-
-            Text {
-              width: parent.width
-              visible: root.bridge.errorText !== ""
-              textFormat: Text.PlainText
-              text: root.bridge.errorText
-              color: root.urgent
-              font.family: root.fontFamily
-              font.pixelSize: Style.font.caption
-              wrapMode: Text.WordWrap
-            }
-          }
-
           // ---------- add a code ----------
           // The first row of the list: the form that adds a code.
           CursorSurface {
             id: addRow
             width: parent.width
             height: Style.space(34)
-            visible: root.ready
+            visible: root.visibleAccounts.length > 0
             hasCursor: root.cursorActive && root.cursorIndex < 0
             foreground: root.foreground
             accent: root.accent
@@ -643,6 +660,8 @@ Panel {
               Text {
                 textFormat: Text.PlainText
                 // The Nerd Font plus, like the one the VPN plugin uses.
+                // Four hex digits are not enough for this one: \uF041 would
+                // be the glyph and the 5 the next character.
                 text: "\u{F0415}"
                 color: root.accent
                 font.family: root.fontFamily
@@ -677,7 +696,7 @@ Panel {
                 root.cursorActive = true
                 root.cursorIndex = -1
               }
-              onClicked: root.openForm(null)
+              onClicked: root.openForm()
             }
           }
 
@@ -690,7 +709,9 @@ Panel {
             placeholderTextColor: root.dim
             foreground: root.foreground
             selectByMouse: true
-            visible: root.ready
+            // There is nothing to search while the widget cannot read any
+            // codes yet.
+            visible: root.showSearch
             // Every key comes to the panel first, so the arrows walk the
             // list and the rest is typed into the search.
             Keys.priority: Keys.BeforeItem
@@ -724,7 +745,7 @@ Panel {
               anchors.centerIn: parent
               width: parent.width - Style.space(20)
               spacing: Style.space(4)
-              visible: root.visibleAccounts.length === 0 && root.bridge.status !== "locked"
+              visible: root.visibleAccounts.length === 0
 
               Text {
                 width: parent.width
@@ -749,35 +770,58 @@ Panel {
                 wrapMode: Text.WordWrap
               }
 
-              // The step that gets the widget working.
-              Item {
+              // The steps that get the widget working, each one a click or
+              // an Enter away.
+              Column {
                 width: parent.width
-                height: Style.space(26)
-                visible: root.setupAction !== null
+                spacing: Style.space(4)
+                visible: root.showingSetup
 
-                Rectangle {
-                  anchors.fill: parent
-                  radius: Style.cornerRadius
-                  color: root.cursorActive ? Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.12) : "transparent"
-                }
+                Repeater {
+                  model: root.setupActions
 
-                Text {
-                  anchors.left: parent.left
-                  anchors.leftMargin: Style.space(8)
-                  anchors.verticalCenter: parent.verticalCenter
-                  textFormat: Text.PlainText
-                  text: (root.cursorActive ? "▸ " : "  ") + (root.setupAction ? root.setupAction.label : "")
-                  color: root.foreground
-                  font.family: root.fontFamily
-                  font.pixelSize: Style.font.bodySmall
-                  font.bold: root.cursorActive
-                  elide: Text.ElideRight
-                }
+                  Item {
+                    id: actionRow
+                    required property var modelData
+                    required property int index
 
-                MouseArea {
-                  anchors.fill: parent
-                  cursorShape: Qt.PointingHandCursor
-                  onClicked: root.runSetupAction()
+                    width: parent.width
+                    height: Style.space(26)
+                    readonly property bool selected: root.cursorActive && root.cursorIndex === index
+
+                    Rectangle {
+                      anchors.fill: parent
+                      radius: Style.cornerRadius
+                      color: actionRow.selected ? Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.12) : "transparent"
+                    }
+
+                    Text {
+                      anchors.left: parent.left
+                      anchors.leftMargin: Style.space(8)
+                      anchors.verticalCenter: parent.verticalCenter
+                      textFormat: Text.PlainText
+                      text: (actionRow.selected ? "▸ " : "  ") + actionRow.modelData.label
+                      color: root.foreground
+                      font.family: root.fontFamily
+                      font.pixelSize: Style.font.bodySmall
+                      font.bold: actionRow.selected
+                      elide: Text.ElideRight
+                    }
+
+                    MouseArea {
+                      anchors.fill: parent
+                      cursorShape: Qt.PointingHandCursor
+                      onClicked: {
+                        root.cursorIndex = actionRow.index
+                        root.cursorActive = false
+                        root.runSetupAction(actionRow.modelData)
+                      }
+                      onEntered: {
+                        root.cursorIndex = actionRow.index
+                        root.cursorActive = true
+                      }
+                    }
+                  }
                 }
               }
             }
@@ -786,7 +830,7 @@ Panel {
           // ---------- shortcuts ----------
           Text {
             width: parent.width
-            visible: root.ready
+            visible: root.visibleAccounts.length > 0 || root.showingSetup
             textFormat: Text.PlainText
             text: strings.t("panel.hint")
             color: Qt.darker(root.foreground, 1.9)
@@ -802,7 +846,7 @@ Panel {
           id: formArea
           anchors.left: parent.left
           anchors.right: parent.right
-          visible: root.view === "form"
+          visible: root.view === "add"
           implicitHeight: formFlick.implicitHeight + formFooter.implicitHeight + Style.space(10)
 
           Flickable {
@@ -823,10 +867,6 @@ Panel {
               width: formFlick.width
               spacing: Style.space(8)
 
-              function focusName() {
-                if (nameField) nameField.forceActiveFocus()
-              }
-
               // ---------- header ----------
               RowLayout {
                 width: parent.width
@@ -844,7 +884,7 @@ Panel {
                 Text {
                   Layout.fillWidth: true
                   textFormat: Text.PlainText
-                  text: root.formMode === "edit" ? strings.t("form.editTitle") : strings.t("form.title")
+                  text: strings.t("form.title")
                   color: root.foreground
                   font.family: root.fontFamily
                   font.pixelSize: Style.font.title
@@ -861,7 +901,6 @@ Panel {
                   fontFamily: root.fontFamily
                   focusable: true
                   enabled: !root.scanning
-                  visible: root.formMode === "add"
                   onClicked: root.scanQrCode()
                 }
               }
@@ -876,23 +915,48 @@ Panel {
                 font.pixelSize: Style.font.caption
               }
 
-              // ---------- name ----------
-              FieldLabel { text: strings.t("form.name") }
-              FormField {
-                id: nameField
-                placeholderText: strings.t("form.namePlaceholder")
-                text: root.formName
-                onTextChanged: root.formName = text
-                onAccepted: usernameField.forceActiveFocus()
+              // ---------- type ----------
+              FieldLabel { text: strings.t("form.type") }
+              Row {
+                width: parent.width
+                spacing: Style.space(6)
+
+                Repeater {
+                  model: ["totp", "hotp", "steam"]
+
+                  Button {
+                    required property var modelData
+                    width: (parent.width - parent.spacing * 2) / 3
+                    text: modelData.toUpperCase()
+                    fontSize: Style.font.bodySmall
+                    foreground: root.foreground
+                    fontFamily: root.fontFamily
+                    horizontalPadding: Style.spacing.controlPaddingX
+                    verticalPadding: Style.spacing.controlPaddingY
+                    bordered: true
+                    active: root.formType === modelData
+                    onClicked: root.formType = modelData
+                  }
+                }
               }
 
-              // ---------- username ----------
-              FieldLabel { text: strings.t("form.username") }
+              // ---------- issuer ----------
+              FieldLabel { text: strings.t("form.issuer") }
               FormField {
-                id: usernameField
-                placeholderText: strings.t("form.usernamePlaceholder")
-                text: root.formUsername
-                onTextChanged: root.formUsername = text
+                id: issuerField
+                placeholderText: strings.t("form.issuerPlaceholder")
+                text: root.formIssuer
+                onTextChanged: root.formIssuer = text
+                onAccepted: accountField.forceActiveFocus()
+              }
+
+              // ---------- account ----------
+              FieldLabel { text: strings.t("form.account") }
+              FormField {
+                id: accountField
+                placeholderText: strings.t("form.accountPlaceholder")
+                text: root.formAccount
+                onTextChanged: root.formAccount = text
                 onAccepted: secretField.forceActiveFocus()
               }
 
@@ -907,26 +971,105 @@ Panel {
                 onAccepted: root.submitForm()
               }
 
-              // ---------- notes ----------
-              FieldLabel { text: strings.t("form.notes") }
-              FormField {
-                id: notesField
-                placeholderText: strings.t("form.notesPlaceholder")
-                text: root.formNotes
-                onTextChanged: root.formNotes = text
-                onAccepted: root.submitForm()
+              // ---------- the rest, rarely needed ----------
+              // The algorithm, the digits and the period are almost always
+              // the defaults, so they stay out of the way until they are
+              // asked for.
+              CursorSurface {
+                id: advancedToggle
+                width: parent.width
+                implicitHeight: advancedLabel.implicitHeight
+                visible: root.formType === "totp"
+                activeFocusOnTab: true
+                foreground: root.foreground
+                accent: root.accent
+
+                Text {
+                  id: advancedLabel
+                  textFormat: Text.PlainText
+                  text: (root.formAdvanced ? "▾ " : "▸ ") + strings.t("form.advanced")
+                  color: root.dim
+                  font.family: root.fontFamily
+                  font.pixelSize: Style.font.caption
+                  font.bold: true
+                  font.letterSpacing: 1.0
+                  topPadding: Style.space(2)
+                  leftPadding: Style.space(4)
+                }
+
+                Keys.onReturnPressed: root.formAdvanced = !root.formAdvanced
+                Keys.onEnterPressed: root.formAdvanced = !root.formAdvanced
+                Keys.onSpacePressed: root.formAdvanced = !root.formAdvanced
+
+                MouseArea {
+                  anchors.fill: parent
+                  cursorShape: Qt.PointingHandCursor
+                  onClicked: root.formAdvanced = !root.formAdvanced
+                }
               }
 
-              // ---------- error ----------
-              Text {
+              Column {
                 width: parent.width
-                visible: root.formError !== ""
-                textFormat: Text.PlainText
-                text: root.formError
-                color: root.urgent
-                font.family: root.fontFamily
-                font.pixelSize: Style.font.caption
-                wrapMode: Text.WordWrap
+                spacing: Style.space(8)
+                visible: root.formAdvanced && root.formType === "totp"
+
+                FieldLabel { text: strings.t("form.algorithm") }
+                Row {
+                  width: parent.width
+                  spacing: Style.space(6)
+
+                  Repeater {
+                    model: ["SHA1", "SHA256", "SHA512"]
+
+                    Button {
+                      required property var modelData
+                      width: (parent.width - parent.spacing * 2) / 3
+                      text: modelData
+                      fontSize: Style.font.bodySmall
+                      foreground: root.foreground
+                      fontFamily: root.fontFamily
+                      horizontalPadding: Style.spacing.controlPaddingX
+                      verticalPadding: Style.spacing.controlPaddingY
+                      bordered: true
+                      active: root.formAlgorithm === modelData
+                      onClicked: root.formAlgorithm = modelData
+                    }
+                  }
+                }
+
+                FieldLabel { text: strings.t("form.digits") }
+                Row {
+                  width: parent.width
+                  spacing: Style.space(6)
+
+                  Repeater {
+                    model: ["6", "8"]
+
+                    Button {
+                      required property var modelData
+                      width: (parent.width - parent.spacing) / 2
+                      text: modelData
+                      fontSize: Style.font.bodySmall
+                      foreground: root.foreground
+                      fontFamily: root.fontFamily
+                      horizontalPadding: Style.spacing.controlPaddingX
+                      verticalPadding: Style.spacing.controlPaddingY
+                      bordered: true
+                      active: root.formDigits === modelData
+                      onClicked: root.formDigits = modelData
+                    }
+                  }
+                }
+
+                FieldLabel { text: strings.t("form.period") }
+                FormField {
+                  id: periodField
+                  placeholderText: "30"
+                  text: root.formPeriod
+                  validator: IntValidator { bottom: 10; top: 300 }
+                  onTextChanged: root.formPeriod = text
+                  onAccepted: root.submitForm()
+                }
               }
             }
           }
@@ -941,6 +1084,17 @@ Panel {
 
             PanelSeparator {
               foreground: root.foreground
+            }
+
+            Text {
+              width: parent.width
+              visible: root.formError !== ""
+              textFormat: Text.PlainText
+              text: root.formError
+              color: root.urgent
+              font.family: root.fontFamily
+              font.pixelSize: Style.font.caption
+              wrapMode: Text.WordWrap
             }
 
             Item {
@@ -971,7 +1125,7 @@ Panel {
                 }
 
                 Button {
-                  text: root.formMode === "edit" ? strings.t("form.save") : strings.t("form.add")
+                  text: strings.t("form.add")
                   focusable: true
                   bordered: true
                   selected: true
@@ -983,24 +1137,6 @@ Panel {
             }
           }
         }
-
-        // ---------- the delete that waits for a yes ----------
-        ConfirmDialog {
-          id: deleteConfirm
-          anchors.fill: parent
-          opened: root.pendingDeleteId !== ""
-          z: 10
-          message: strings.t("form.deleteConfirm").arg(root.pendingDeleteName)
-          confirmText: strings.t("form.delete")
-          cancelText: strings.t("form.cancel")
-          foreground: root.foreground
-          fontFamily: root.fontFamily
-          onCanceled: root.pendingDeleteId = ""
-          onConfirmed: {
-            root.bridge.remove(root.pendingDeleteId)
-            root.pendingDeleteId = ""
-          }
-        }
       }
     }
   }
@@ -1010,27 +1146,7 @@ Panel {
     interval: 1000
     repeat: true
     running: root.opened
-    onTriggered: {
-      root.nowMs = Date.now()
-      // A code that ran out is asked for again straight away, so the panel
-      // never sits on an expired code.
-      if (root.ready && root.visibleAccounts.length > 0) {
-        var expired = false
-        for (var i = 0; i < root.visibleAccounts.length; i++) {
-          if (root.secondsLeft(root.visibleAccounts[i]) <= 0) { expired = true; break }
-        }
-        if (expired) root.bridge.refresh()
-      }
-    }
-  }
-
-  // The list is fetched again every so often, so a change made in another
-  // client shows up.
-  Timer {
-    interval: 60000
-    repeat: true
-    running: root.opened
-    onTriggered: root.bridge.refresh()
+    onTriggered: root.nowMs = Date.now()
   }
 
   // A small caps label above a form field.
@@ -1064,8 +1180,9 @@ Panel {
     height: Style.space(40)
 
     readonly property var account: modelData
+    readonly property var code: root.bridge.codeFor(String(modelData.id))
     readonly property bool selected: root.cursorActive && root.cursorIndex === index
-    readonly property int secondsLeft: root.secondsLeft(account)
+    readonly property int secondsLeft: code ? Model.remainingSeconds(code.validUntil, root.nowMs) : 0
 
     Rectangle {
       anchors.fill: parent
@@ -1084,7 +1201,7 @@ Panel {
       Text {
         width: parent.width
         textFormat: Text.PlainText
-        text: row.account.name
+        text: row.account.issuer !== "" ? row.account.issuer : row.account.name
         color: root.foreground
         font.family: root.fontFamily
         font.pixelSize: Style.font.bodySmall
@@ -1094,9 +1211,9 @@ Panel {
 
       Text {
         width: parent.width
-        visible: row.account.username !== ""
+        visible: row.account.accountName !== ""
         textFormat: Text.PlainText
-        text: row.account.username
+        text: row.account.accountName
         color: root.dim
         font.family: root.fontFamily
         font.pixelSize: Style.font.caption
@@ -1115,8 +1232,8 @@ Panel {
         id: codeText
         textFormat: Text.PlainText
         // A code is a string: it keeps the zeroes it starts with.
-        text: row.account.code || "······"
-        color: row.account.code ? root.foreground : root.dim
+        text: row.code ? row.code.otp : "······"
+        color: row.code ? root.foreground : root.dim
         font.family: root.fontFamily
         font.pixelSize: Style.font.title
         font.bold: true
@@ -1127,8 +1244,8 @@ Panel {
 
       Text {
         textFormat: Text.PlainText
-        text: row.account.code ? root.secondsLabel(row.account) : ""
-        color: row.secondsLeft <= 5 && row.account.code ? root.urgent : root.dim
+        text: row.code ? root.secondsLabel(row.code) : ""
+        color: row.secondsLeft <= 5 && row.code ? root.urgent : root.dim
         font.family: root.fontFamily
         font.pixelSize: Style.font.caption
         Layout.alignment: Qt.AlignRight
@@ -1149,9 +1266,9 @@ Panel {
       anchors.bottom: parent.bottom
       anchors.left: parent.left
       height: 1
-      width: parent.width * (row.account.code ? root.secondsLeft(row.account) / 30 : 0)
-      color: row.secondsLeft <= 5 && row.account.code ? root.urgent : root.foreground
-      opacity: row.account.code ? 0.5 : 0
+      width: parent.width * (row.code ? Model.remainingFraction(row.code.validUntil, root.nowMs, 30) : 0)
+      color: row.secondsLeft <= 5 && row.code ? root.urgent : root.foreground
+      opacity: row.code ? 0.5 : 0
     }
 
     MouseArea {
