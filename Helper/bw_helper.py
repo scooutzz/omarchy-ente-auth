@@ -23,6 +23,7 @@ import base64
 import hashlib
 import hmac
 import json
+import math
 import os
 import struct
 import subprocess
@@ -115,7 +116,8 @@ def totp(secret, timestamp=None, digits=DIGITS, period=PERIOD, algorithm=ALGORIT
 def seconds_left(period=PERIOD, timestamp=None):
     """The seconds before the code changes."""
     now = time.time() if timestamp is None else timestamp
-    return int(period - (now % period))
+    # Rounded up: a code that is about to change still has a second left.
+    return int(math.ceil(period - (now % period)))
 
 
 # ---- the vault ------------------------------------------------------------

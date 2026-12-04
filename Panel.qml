@@ -482,6 +482,11 @@ Panel {
     open: root.opened
     contentWidth: panel.fittedContentWidth(Style.space(380))
     contentHeight: panel.fittedContentHeight(panel.loadedContentHeight)
+    // The keyboard goes to the password field while the vault is locked, and
+    // to the panel itself otherwise: typing then starts the search.
+    focusTarget: panel.loadedContent
+      ? (root.bridge.status === "locked" ? panel.loadedContent.unlockInput : panel.loadedContent)
+      : null
 
     content: Component {
       Item {
@@ -489,8 +494,10 @@ Panel {
         property alias listView: accountList
         property alias searchInput: searchInput
         property alias form: formColumn
+        property alias unlockInput: passwordInput
 
         anchors.fill: parent
+        focus: true
         implicitHeight: root.view === "form" ? formArea.implicitHeight : listColumn.implicitHeight
 
         // Every key comes here first, because the search line forwards them.
@@ -590,7 +597,7 @@ Panel {
 
             FieldLabel { text: strings.t("panel.masterPassword") }
             FormField {
-              id: unlockInput
+              id: passwordInput
               password: true
               placeholderText: strings.t("panel.masterPasswordPlaceholder")
               text: root.unlockPassword
