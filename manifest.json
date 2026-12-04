@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
-  "id": "enteauth.bar",
-  "name": "Ente Auth",
-  "version": "0.1.0",
+  "id": "bitwarden.bar",
+  "name": "Bitwarden",
+  "version": "0.2.0",
   "author": "Fabio de Almeida",
   "license": "MIT",
-  "description": "Two-factor codes from Ente Auth in the Omarchy bar.",
+  "description": "Two-factor codes from your Bitwarden vault in the Omarchy bar.",
   "kinds": [
     "bar-widget"
   ],
@@ -13,20 +13,19 @@
     "barWidget": "BarWidget.qml"
   },
   "barWidget": {
-    "displayName": "Ente Auth",
-    "description": "Your Ente Auth codes in one panel: click a code to copy it.",
+    "displayName": "Bitwarden",
+    "description": "The codes of every login that carries a key, and the seconds they have left.",
     "category": "Security",
     "aliases": [
-      "ente",
-      "enteauth",
+      "bitwarden",
+      "bw",
       "totp",
       "2fa"
     ],
     "allowMultiple": false,
     "defaultSection": "right",
     "defaults": {
-      "clearClipboardAfter": 30,
-      "refreshSeconds": 25
+      "clearClipboardAfter": 30
     },
     "schema": [
       {
@@ -37,22 +36,6 @@
         "max": 300,
         "step": 5,
         "defaultValue": 30
-      },
-      {
-        "key": "refreshSeconds",
-        "type": "integer",
-        "label": "Refresh interval (seconds)",
-        "min": 10,
-        "max": 60,
-        "step": 5,
-        "defaultValue": 25
-      },
-      {
-        "key": "cliPath",
-        "type": "string",
-        "label": "Path to the Ente CLI",
-        "defaultValue": "",
-        "description": "Leave empty to find the ente command on PATH."
       }
     ]
   }
