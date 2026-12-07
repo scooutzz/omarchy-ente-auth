@@ -57,6 +57,13 @@ Panel {
   property string formError: ""
   property bool formAdvanced: false
 
+  // The code the form is changing, empty while it is adding one.
+  property string editingId: ""
+
+  // The code whose removal was asked for and is waiting for the second
+  // click. Removing a code cannot be undone, so it takes two.
+  property string armedDeleteId: ""
+
   readonly property int clearAfterSeconds: Math.max(0, Number(root.setting("clearClipboardAfter", 30)))
   readonly property color foreground: bar ? bar.foreground : Commons.Color.foreground
   readonly property color urgent: bar ? bar.urgent : Commons.Color.urgent
@@ -171,10 +178,39 @@ Panel {
   // ---- the form ----------------------------------------------------------
 
   function openForm() {
+    root.editingId = ""
     root.view = "add"
     root.formError = ""
     root.cursorActive = false
     Qt.callLater(root.focusFirstField)
+  }
+
+  // The form, filled with a code that is already in the vault.
+  function openEdit(id) {
+    if (root.bridge.cliPath === "" || showProc.running) return
+    root.editingId = id
+    root.view = "add"
+    root.formError = ""
+    root.cursorActive = false
+    root.armedDeleteId = ""
+    showProc.command = [root.bridge.cliPath, "show", id]
+    showProc.running = true
+  }
+
+  // Removing a code cannot be undone, so the first click only arms it and
+  // the second one does it.
+  function requestDelete(id) {
+    if (id === "") return
+    if (root.armedDeleteId !== id) {
+      root.armedDeleteId = id
+      disarmTimer.restart()
+      return
+    }
+    root.armedDeleteId = ""
+    disarmTimer.stop()
+    if (root.bridge.cliPath === "" || deleteProc.running) return
+    deleteProc.command = [root.bridge.cliPath, "delete", id]
+    deleteProc.running = true
   }
 
   function closeForm() {
@@ -191,6 +227,8 @@ Panel {
   function resetForm() {
     root.view = ""
     root.scanning = false
+    root.editingId = ""
+    root.armedDeleteId = ""
     root.formIssuer = ""
     root.formAccount = ""
     root.formSecret = ""
@@ -238,16 +276,18 @@ Panel {
     if (uri === "") return
     // The client writes the code to the server and brings its cache up to
     // date, so the list follows as soon as it answers.
-    addProc.command = [root.bridge.cliPath, "add", uri]
+    addProc.command = root.editingId !== ""
+      ? [root.bridge.cliPath, "edit", root.editingId, uri]
+      : [root.bridge.cliPath, "add", uri]
     addProc.running = true
     root.closeForm()
   }
 
-  // The code was not added: the client says why.
-  function notifyNotAdded(detail) {
+  // Something the client refused: it says why.
+  function notifyFailure(title, detail, fallback) {
     notifyProc.command = [
       "omarchy-notification-send", "-g", "󰐲", "-u", "critical",
-      strings.t("panel.notAdded"), Model.cleanText(detail, 160) || strings.t("panel.notAddedHint")
+      title, Model.cleanText(detail, 160) || fallback
     ]
     notifyProc.running = true
   }
@@ -312,7 +352,13 @@ Panel {
   // A scanned code fills the form, where it can be read and corrected
   // before it is added.
   function fillFormFromUri(uri) {
-    var parsed = Model.parseOtpAuthUri(uri)
+    var parsed = null
+    // A link that is not well formed must not take the panel down with it.
+    try {
+      parsed = Model.parseOtpAuthUri(uri)
+    } catch (e) {
+      parsed = null
+    }
     if (!parsed) {
       root.formError = strings.t("form.notAnOtpLink")
       return
@@ -350,7 +396,7 @@ Panel {
     }
   }
 
-  // Adds a code to the vault. The client answers on its own, so the list is
+  // Adds or changes a code. The client answers on its own, so the list is
   // read again the moment it does.
   Process {
     id: addProc
@@ -367,14 +413,79 @@ Panel {
     }
 
     onExited: function(exitCode) {
+      var editing = root.editingId !== ""
       if (exitCode === 0) {
         root.bridge.refreshList()
         root.bridge.requestCodes(true)
+      } else if (editing) {
+        root.notifyFailure(strings.t("panel.notEdited"), addProc.failure, strings.t("panel.notAddedHint"))
       } else {
-        root.notifyNotAdded(addProc.failure)
+        root.notifyFailure(strings.t("panel.notAdded"), addProc.failure, strings.t("panel.notAddedHint"))
       }
       addProc.failure = ""
+      root.editingId = ""
     }
+  }
+
+  // Reads the link of a code, so that the form can be filled with it.
+  Process {
+    id: showProc
+
+    property string failure: ""
+
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: root.fillFormFromUri(String(text || "").trim())
+    }
+
+    stderr: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: {
+        var message = String(text || "").trim()
+        if (message !== "") console.warn("ente-auth", message)
+        showProc.failure = message
+      }
+    }
+
+    onExited: function(exitCode) {
+      if (exitCode !== 0) {
+        root.formError = Model.cleanText(showProc.failure, 160) || strings.t("form.notLoaded")
+      }
+      showProc.failure = ""
+    }
+  }
+
+  // Removes a code.
+  Process {
+    id: deleteProc
+
+    property string failure: ""
+
+    stderr: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: {
+        var message = String(text || "").trim()
+        if (message !== "") console.warn("ente-auth", message)
+        deleteProc.failure = message
+      }
+    }
+
+    onExited: function(exitCode) {
+      if (exitCode === 0) {
+        root.bridge.refreshList()
+      } else {
+        root.notifyFailure(strings.t("panel.notRemoved"), deleteProc.failure, strings.t("panel.notAddedHint"))
+      }
+      deleteProc.failure = ""
+    }
+  }
+
+  // A removal that was asked for and not confirmed is forgotten.
+  Timer {
+    id: disarmTimer
+    interval: 4000
+    repeat: false
+    onTriggered: root.armedDeleteId = ""
   }
 
   // ---- setup actions -----------------------------------------------------
@@ -881,7 +992,7 @@ Panel {
                 Text {
                   Layout.fillWidth: true
                   textFormat: Text.PlainText
-                  text: strings.t("form.title")
+                  text: root.editingId !== "" ? strings.t("form.editTitle") : strings.t("form.title")
                   color: root.foreground
                   font.family: root.fontFamily
                   font.pixelSize: Style.font.title
@@ -890,13 +1001,15 @@ Panel {
                 }
 
                 // The QR code on the screen: Omarchy decodes it, and the
-                // form fills itself in.
+                // form fills itself in. A code that is already in the vault
+                // has nothing to scan.
                 PanelActionButton {
                   iconText: "\u{F0331}"
                   tooltipText: strings.t("form.scanQr")
                   foreground: root.foreground
                   fontFamily: root.fontFamily
                   focusable: true
+                  visible: root.editingId === ""
                   enabled: !root.scanning
                   onClicked: root.scanQrCode()
                 }
@@ -1122,7 +1235,7 @@ Panel {
                 }
 
                 Button {
-                  text: strings.t("form.add")
+                  text: root.editingId !== "" ? strings.t("form.save") : strings.t("form.add")
                   focusable: true
                   bordered: true
                   selected: true
@@ -1280,6 +1393,39 @@ Panel {
       onEntered: {
         root.cursorIndex = row.index
         root.cursorActive = true
+      }
+    }
+
+    // What can be done with a code: change it, or remove it. They sit above
+    // the row, so a click on them does not copy the code.
+    Row {
+      id: rowActions
+      anchors.right: codeBlock.left
+      anchors.rightMargin: Style.space(10)
+      anchors.verticalCenter: parent.verticalCenter
+      spacing: Style.space(2)
+      // Quieter on the rows the pointer is not on, so a list of codes stays
+      // a list of codes.
+      opacity: row.selected ? 1 : 0.55
+
+      PanelActionButton {
+        iconText: "\u{F03EB}"
+        tooltipText: strings.t("row.edit")
+        foreground: root.foreground
+        fontFamily: root.fontFamily
+        onClicked: root.openEdit(String(row.account.id))
+      }
+
+      // Removing a code cannot be undone, so the first click only arms it.
+      PanelActionButton {
+        readonly property bool armed: root.armedDeleteId === String(row.account.id)
+        iconText: armed ? "\u{F0C7D}" : "\u{F0A7A}"
+        tooltipText: armed ? strings.t("row.confirmDelete") : strings.t("row.delete")
+        foreground: armed ? root.urgent : root.foreground
+        // The kit paints a destructive action red when the pointer is on it.
+        hoverColor: root.urgent
+        fontFamily: root.fontFamily
+        onClicked: root.requestDelete(String(row.account.id))
       }
     }
   }

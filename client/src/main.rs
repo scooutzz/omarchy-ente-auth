@@ -8,6 +8,7 @@
 //! ente-client status            # whether the vault opens
 //! ente-client list              # every code
 //! ente-client view <id>         # the number of a code right now
+//! ente-client show <id>         # the link of a code
 //! ente-client export            # every code, as otpauth:// links
 //! ente-client add <link>        # add a code
 //! ente-client edit <id> <link>  # change a code
@@ -77,6 +78,8 @@ enum Command {
     List,
     /// The number of a code right now.
     View { id: String },
+    /// The link of a code, so that it can be changed.
+    Show { id: String },
     /// Every code of the vault, as otpauth:// links.
     Export,
     /// Add a code, given as an otpauth:// link.
@@ -160,6 +163,14 @@ fn main() -> Result<()> {
             } else {
                 println!("{}\n{number}", code.name());
             }
+        }
+        Command::Show { id } => {
+            let codes = vault.codes()?;
+            let code = codes
+                .iter()
+                .find(|code| code.id == id)
+                .ok_or_else(|| anyhow::anyhow!("no code with the id {id}"))?;
+            println!("{}", code.link);
         }
         Command::Export => {
             for code in vault.codes()? {

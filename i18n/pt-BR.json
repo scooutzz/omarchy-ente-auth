@@ -53,5 +53,13 @@
   "form.add": "Adicionar",
   "form.secretRequired": "O segredo é obrigatório.",
   "form.notAnOtpLink": "Isso não é um link otpauth.",
-  "form.scanFailed": "Não foi possível ler o QR code."
+  "form.scanFailed": "Não foi possível ler o QR code.",
+  "form.editTitle": "Editar código",
+  "form.save": "Salvar",
+  "form.notLoaded": "Não foi possível ler o código.",
+  "row.edit": "Editar",
+  "row.delete": "Remover",
+  "row.confirmDelete": "Clique de novo para remover",
+  "panel.notEdited": "O código não foi alterado",
+  "panel.notRemoved": "O código não foi removido"
 }

@@ -53,5 +53,13 @@
   "form.add": "Add",
   "form.secretRequired": "The secret is required.",
   "form.notAnOtpLink": "That is not an otpauth link.",
-  "form.scanFailed": "The QR code could not be read."
+  "form.scanFailed": "The QR code could not be read.",
+  "form.editTitle": "Edit code",
+  "form.save": "Save",
+  "form.notLoaded": "The code could not be read.",
+  "row.edit": "Edit",
+  "row.delete": "Remove",
+  "row.confirmDelete": "Click again to remove",
+  "panel.notEdited": "The code was not changed",
+  "panel.notRemoved": "The code was not removed"
 }

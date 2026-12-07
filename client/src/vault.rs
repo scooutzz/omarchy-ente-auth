@@ -150,7 +150,9 @@ impl Code {
 
         Ok(Self {
             id: id.to_string(),
-            link: link.clone(),
+            // The canonical form of the link, so that whatever reads it
+            // again gets something well formed.
+            link: url.to_string(),
             issuer,
             account,
             secret,
@@ -329,8 +331,13 @@ impl Vault {
     }
 
     /// Changes a code, given as an otpauth:// link.
+    ///
+    /// The link only has to say what changes: the parts the code already
+    /// carries and the new link leaves out are kept, so that an edit cannot
+    /// quietly drop the notes, the tags or the counter of a code.
     pub fn update(&mut self, id: &str, link: &str) -> Result<()> {
-        let (encrypted, header) = self.seal(link)?;
+        let link = self.carry_over(id, link)?;
+        let (encrypted, header) = self.seal(&link)?;
         self.client
             .update_entity(&UpdateEntityRequest {
                 id: id.to_string(),
@@ -339,6 +346,36 @@ impl Vault {
             })
             .context("could not change the code")?;
         self.refresh()
+    }
+
+    /// Adds to a link the parts the code already has and the link leaves out.
+    fn carry_over(&self, id: &str, link: &str) -> Result<String> {
+        let existing = self
+            .all_codes()?
+            .into_iter()
+            .find(|code| code.id == id)
+            .ok_or_else(|| anyhow!("no code with the id {id}"))?;
+
+        let old = Url::parse(&existing.link)
+            .with_context(|| format!("the code {id} does not hold a link"))?;
+        let mut new = Url::parse(link).context("that is not an otpauth:// link")?;
+
+        let carried: Vec<(String, String)> = old
+            .query_pairs()
+            .filter(|(name, _)| !new.query_pairs().any(|(other, _)| other == *name))
+            .map(|(name, value)| (name.into_owned(), value.into_owned()))
+            .collect();
+        if carried.is_empty() {
+            return Ok(link.to_string());
+        }
+
+        {
+            let mut query = new.query_pairs_mut();
+            for (name, value) in carried {
+                query.append_pair(&name, &value);
+            }
+        }
+        Ok(new.to_string())
     }
 
     /// Removes a code.
