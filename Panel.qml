@@ -146,10 +146,9 @@ Panel {
       root.cursorActive = true
       return
     }
-    // The add row sits above the accounts and takes the index -1.
     var accounts = root.visibleAccounts.length
     if (accounts === 0) return
-    root.cursorIndex = Math.max(-1, Math.min(accounts - 1, root.cursorIndex + delta))
+    root.cursorIndex = Math.max(0, Math.min(accounts - 1, root.cursorIndex + delta))
     root.cursorActive = true
     Qt.callLater(root.scrollCursorIntoView)
   }
@@ -169,11 +168,6 @@ Panel {
     if (root.showingSetup) {
       var action = root.setupActions[root.cursorIndex]
       if (action) root.runSetupAction(action)
-      return
-    }
-    // The add row opens the form.
-    if (root.cursorIndex < 0) {
-      root.openForm()
       return
     }
     var account = root.visibleAccounts[root.cursorIndex]
@@ -667,6 +661,14 @@ Panel {
 
   // ---- helpers -----------------------------------------------------------
 
+  // The line under the title: how many codes the vault holds.
+  function heroMeta() {
+    var count = root.bridge.accounts.length
+    if (count === 0) return ""
+    return strings.tn("panel.accounts", count)
+      .arg(Commons.I18n.formatNumber(count))
+  }
+
   function secondsLabel(code) {
     if (!code) return ""
     var left = Model.remainingSeconds(code.validUntil, root.nowMs)
@@ -777,36 +779,43 @@ Panel {
           anchors.left: parent.left
           anchors.right: parent.right
           visible: root.view !== "add"
-          spacing: Style.space(10)
+          spacing: Style.space(14)
 
-          // ---------- header ----------
-          Item {
+          // ---------- hero: the app · how many codes · add ----------
+          PanelHero {
             width: parent.width
-            implicitHeight: Math.max(titleText.implicitHeight, countText.implicitHeight)
+            title: strings.t("panel.title")
+            meta: root.heroMeta()
+            foreground: root.foreground
+            fontFamily: root.fontFamily
 
-            Text {
-              id: titleText
-              textFormat: Text.PlainText
-              text: strings.t("panel.title")
-              color: root.foreground
-              font.family: root.fontFamily
-              font.pixelSize: Style.font.title
-              font.bold: true
-              anchors.left: parent.left
-              anchors.verticalCenter: parent.verticalCenter
+            iconComponent: Component {
+              Text {
+                textFormat: Text.PlainText
+                // The same key the bar shows.
+                text: "\uF43D"
+                color: root.foreground
+                font.family: root.fontFamily
+                font.pixelSize: Style.font.display
+              }
             }
 
-            Text {
-              id: countText
-              textFormat: Text.PlainText
-              text: root.bridge.accounts.length === 0 ? ""
-                : strings.tn("panel.accounts", root.bridge.accounts.length).arg(Commons.I18n.formatNumber(root.bridge.accounts.length))
-              color: root.dim
-              font.family: root.fontFamily
-              font.pixelSize: Style.font.caption
-              anchors.right: parent.right
-              anchors.verticalCenter: parent.verticalCenter
+            trailingControl: Component {
+              Row {
+                spacing: Style.space(6)
+                visible: !root.bridge.cliMissing && !root.bridge.signedOut
+
+                HeroButton {
+                  glyph: "\u{F0415}"
+                  tooltip: strings.t("panel.addCode")
+                  onClicked: root.openForm()
+                }
+              }
             }
+          }
+
+          PanelSeparator {
+            foreground: root.foreground
           }
 
           // ---------- search ----------
@@ -830,68 +839,6 @@ Panel {
                 root.filterText = text
                 root.cursorIndex = 0
               }
-            }
-          }
-
-          // ---------- add a code ----------
-          // The first row of the list: the form that adds a code.
-          CursorSurface {
-            id: addRow
-            width: parent.width
-            height: Style.space(34)
-            visible: root.visibleAccounts.length > 0
-            hasCursor: root.cursorActive && root.cursorIndex < 0
-            foreground: root.foreground
-            accent: root.accent
-
-            RowLayout {
-              anchors.left: parent.left
-              anchors.right: parent.right
-              anchors.verticalCenter: parent.verticalCenter
-              anchors.leftMargin: Style.space(8)
-              anchors.rightMargin: Style.space(8)
-              spacing: Style.space(10)
-
-              Text {
-                textFormat: Text.PlainText
-                // The Nerd Font plus, like the one the VPN plugin uses.
-                // Four hex digits are not enough for this one: \uF041 would
-                // be the glyph and the 5 the next character.
-                text: "\u{F0415}"
-                color: root.accent
-                font.family: root.fontFamily
-                font.pixelSize: Style.font.icon
-                Layout.preferredWidth: Style.space(24)
-                horizontalAlignment: Text.AlignHCenter
-              }
-
-              Text {
-                Layout.fillWidth: true
-                textFormat: Text.PlainText
-                text: strings.t("panel.addCode")
-                color: root.foreground
-                font.family: root.fontFamily
-                font.pixelSize: Style.font.body
-              }
-
-              Text {
-                textFormat: Text.PlainText
-                text: "ctrl-n"
-                color: root.dim
-                font.family: root.fontFamily
-                font.pixelSize: Style.font.caption
-              }
-            }
-
-            MouseArea {
-              anchors.fill: parent
-              hoverEnabled: true
-              cursorShape: Qt.PointingHandCursor
-              onEntered: {
-                root.cursorActive = true
-                root.cursorIndex = -1
-              }
-              onClicked: root.openForm()
             }
           }
 
@@ -1008,7 +955,9 @@ Panel {
             font.family: root.fontFamily
             font.pixelSize: Style.font.caption
             horizontalAlignment: Text.AlignHCenter
-            elide: Text.ElideRight
+            // The keys are worth reading, so they wrap instead of being cut
+            // off.
+            wrapMode: Text.WordWrap
           }
         }
 
@@ -1338,6 +1287,44 @@ Panel {
     onTriggered: root.nowMs = Date.now()
   }
 
+  // The small square button of the hero, like the ones that sit beside the
+  // title of the Agents panel.
+  component HeroButton: Rectangle {
+    id: heroButton
+    signal clicked()
+    property string glyph: ""
+    property string tooltip: ""
+
+    implicitWidth: Style.space(34)
+    implicitHeight: implicitWidth
+    radius: Style.cornerRadius
+    color: Qt.rgba(root.accent.r, root.accent.g, root.accent.b,
+      heroMouse.containsMouse ? 0.3 : 0.12)
+
+    Text {
+      anchors.centerIn: parent
+      textFormat: Text.PlainText
+      text: heroButton.glyph
+      color: root.accent
+      font.family: root.fontFamily
+      font.pixelSize: Style.font.heading
+    }
+
+    MouseArea {
+      id: heroMouse
+      anchors.fill: parent
+      hoverEnabled: true
+      cursorShape: Qt.PointingHandCursor
+      onClicked: heroButton.clicked()
+    }
+
+    PanelToolTip {
+      visible: heroMouse.containsMouse && heroButton.tooltip !== ""
+      text: heroButton.tooltip
+      fontFamily: root.fontFamily
+    }
+  }
+
   // A small caps label above a form field.
   component FieldLabel: Text {
     textFormat: Text.PlainText
@@ -1382,8 +1369,8 @@ Panel {
 
     Column {
       anchors.left: parent.left
-      anchors.right: codeBlock.left
-      anchors.rightMargin: Style.space(12)
+      anchors.right: rowActions.left
+      anchors.rightMargin: Style.space(10)
       anchors.verticalCenter: parent.verticalCenter
       spacing: Style.space(1)
 
@@ -1475,17 +1462,16 @@ Panel {
       }
     }
 
-    // What can be done with a code: change it, or remove it. They sit above
-    // the row, so a click on them does not copy the code.
+    // What can be done with a code: change it, or remove it. They show on the
+    // row the cursor is on, so a list of codes stays a list of codes. They
+    // sit above the row, so a click on them does not copy the code.
     Row {
       id: rowActions
       anchors.right: codeBlock.left
       anchors.rightMargin: Style.space(10)
       anchors.verticalCenter: parent.verticalCenter
       spacing: Style.space(2)
-      // Quieter on the rows the pointer is not on, so a list of codes stays
-      // a list of codes.
-      opacity: row.selected ? 1 : 0.55
+      visible: row.selected
 
       PanelActionButton {
         iconText: "\u{F03EB}"

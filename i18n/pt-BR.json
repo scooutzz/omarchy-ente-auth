@@ -13,7 +13,7 @@
   "panel.scanFailedHint": "Tente de novo, ou adicione o código no app Ente Auth.",
   "panel.notAdded": "O código não foi adicionado",
   "panel.notAddedHint": "Verifique se você está conectado ao Ente Auth.",
-  "panel.hint": "enter copia · ctrl-e edita · ctrl-d exclui · ctrl-j ctrl-k move · esc fecha",
+  "panel.hint": "enter copia · ctrl-n adiciona · ctrl-e edita · ctrl-d exclui\nesc fecha",
   "panel.empty": "Nenhum código ainda",
   "panel.emptyHint": "Adicione um código no app Ente Auth e ele aparece aqui.",
   "panel.noMatches": "Nenhuma conta corresponde a \"%1\"",
