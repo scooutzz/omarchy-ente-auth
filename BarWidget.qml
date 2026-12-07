@@ -8,7 +8,7 @@ import qs.Ui
 // them out of sight until they are asked for.
 BarWidget {
   id: root
-  moduleName: "enteauth.bar"
+  moduleName: "io.github.scooutzz.ente-auth"
 
   Commons.Translations {
     id: strings
@@ -83,7 +83,7 @@ BarWidget {
   }
 
   Commons.ShellIpc {
-    target: "enteauth.bar"
+    target: "io.github.scooutzz.ente-auth"
 
     function open(): void { root.open() }
     function close(): void { root.close() }

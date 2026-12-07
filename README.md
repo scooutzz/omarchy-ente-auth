@@ -1,13 +1,35 @@
 # Ente Auth for Omarchy
 
-Your [Ente Auth](https://ente.io/auth) two-factor codes in the Omarchy bar.
+The two-factor codes of your [Ente Auth](https://ente.io/auth) vault, in the
+Omarchy bar.
+
+Ente Auth is the authenticator app from [Ente](https://ente.io): it keeps the
+codes that prove who you are when a site asks for a second factor, and it
+keeps them end to end encrypted, so that only you can read them. This plugin
+puts those codes one click away in the bar, and lets you add, change and
+remove them without opening another app.
+
+![The panel: every account, its code, and the seconds it has left](preview.png)
 
 The bar carries a single key icon. Click it and a panel opens with every
 account, its current code, and the seconds left before that code changes.
 Click a code — or press Enter — and it is copied, and the panel steps aside.
 
-The panel also adds, changes and removes codes, so nothing has to be done in
-another window.
+Needs Omarchy 4.5 or newer. It runs inside the shell like any other bar
+widget, and starts no second process.
+
+## Install
+
+```sh
+omarchy plugin add https://github.com/scooutzz/omarchy-ente-auth.git --enable
+```
+
+The widget lands in the right-hand section of the bar. Move it wherever you
+like with:
+
+```sh
+omarchy bar move io.github.scooutzz.ente-auth --section left
+```
 
 ## Dependencies
 
@@ -17,26 +39,15 @@ another window.
 | `ente` | The official Ente CLI, used for one thing: signing in. Installed by the first run. |
 | An Ente account | With Auth codes in it. |
 
-Both programs go to `~/.local/bin` and need no root. Nothing else is
-required: the panel itself needs no other plugin, and it starts no second
-Quickshell process.
+Both programs go to `~/.local/bin` and need no root, and the first run
+installs them for you. Nothing else is required: the panel needs no other
+plugin.
 
 If you would rather install them yourself, the client is a single Rust
-binary — `cargo build --release` in `client/` — and the Ente CLI is
-published by Ente. The panel finds them on your `PATH`.
-
-## Install
-
-```sh
-omarchy plugin add git@github.com:scooutzz/omarchy-ente-auth.git
-```
-
-The widget lands in the right-hand section of the bar. Move it wherever you
-like with:
-
-```sh
-omarchy bar move enteauth.bar --section left
-```
+binary — `cargo build --release` in `client/`, which needs a
+[Rust toolchain](https://rustup.rs) and the dbus headers (`libdbus-1-dev` on
+Debian and Ubuntu, `dbus-devel` on Fedora, `dbus` on Arch). The Ente CLI is
+published by Ente. The panel finds both on your `PATH`.
 
 ## First run
 
@@ -107,7 +118,7 @@ can also be changed from the Omarchy settings panel.
 ## Remove
 
 ```sh
-omarchy plugin remove enteauth.bar
+omarchy plugin remove io.github.scooutzz.ente-auth
 ```
 
 That takes the plugin out of the bar and deletes its folder. Two things are
@@ -117,10 +128,10 @@ left behind on purpose, because other things may be using them:
 - `~/.local/bin/ente` — the Ente CLI. It is the official tool; remove it with
   your package manager, or leave it.
 
-The cache goes with nothing else to clean: it lives in
-`~/.local/state/enteauth.bar/`, and holds nothing a new install could not
-fetch again. Your codes are in your Ente account and are not touched by any
-of this.
+The cache needs no cleaning either: it lives in
+`~/.local/state/io.github.scooutzz.ente-auth/` and holds nothing a new
+install could not fetch again. Your codes are in your Ente account, and
+none of this touches them.
 
 ## Keyboard
 
@@ -138,9 +149,12 @@ The widget also answers on the shell's socket, which is handy for a
 keybinding:
 
 ```sh
-omarchy-shell enteauth.bar add              # open the form that adds a code
-omarchy-shell enteauth.bar copy 0           # copy the first code
-omarchy-shell enteauth.bar refresh          # sync again
+# open the form that adds a code
+omarchy-shell io.github.scooutzz.ente-auth add
+# copy the first code
+omarchy-shell io.github.scooutzz.ente-auth copy 0
+# sync again
+omarchy-shell io.github.scooutzz.ente-auth refresh
 ```
 
 ## Security
@@ -151,17 +165,20 @@ omarchy-shell enteauth.bar refresh          # sync again
 - **The process list.** The code is handed to `wl-copy` over its standard
   input, so it never appears in a command line that anything on the machine
   could read.
-- **The disk.** The panel writes nothing. The client keeps a cache at
-  `~/.local/state/enteauth.bar/cache.json`, readable by its owner alone, and
-  it holds the codes the way the server does: sealed with the key of the
-  vault. No secret reaches it in the clear.
+- **The disk.** The panel writes nothing. The client keeps a cache in
+  `~/.local/state/io.github.scooutzz.ente-auth/cache.json`, readable by its
+  owner alone, and it holds the codes the way the server does: sealed with
+  the key of the vault. No secret reaches it in the clear.
 - **Untrusted text.** Account names come from a server. They are length
   limited, stripped of control characters and always rendered as plain text.
+  The one place the plugin hands text to something it does not own is the
+  body of a failure notification, which the shell draws as styled text; what
+  the client said is made inert before it goes there.
 
 ## Development
 
 ```sh
-omarchy plugin validate ~/.config/omarchy/plugins/enteauth.bar
+omarchy plugin validate ~/.config/omarchy/plugins/io.github.scooutzz.ente-auth
 python3 tests/test_catalogs.py
 node tests/test_model.js
 node tests/test_client.js     # needs the client and a vault; skips without them

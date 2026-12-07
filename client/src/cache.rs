@@ -68,7 +68,7 @@ pub fn path() -> PathBuf {
                 std::env::var("HOME").unwrap_or_else(|_| "/root".to_string())
             )
         });
-    PathBuf::from(state).join("enteauth.bar").join("cache.json")
+    PathBuf::from(state).join("io.github.scooutzz.ente-auth").join("cache.json")
 }
 
 /// The cache of the vault.

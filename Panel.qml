@@ -17,8 +17,8 @@ import "Model.js" as Model
 // otpauth:// link, and the app imports it into the vault.
 Panel {
   id: root
-  moduleName: "enteauth.bar"
-  ipcTarget: "enteauth.bar"
+  moduleName: "io.github.scooutzz.ente-auth"
+  ipcTarget: "io.github.scooutzz.ente-auth"
   // The bar widget owns the single IPC handler this target allows.
   manageIpc: false
 
