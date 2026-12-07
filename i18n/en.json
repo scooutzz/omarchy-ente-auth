@@ -59,7 +59,8 @@
   "form.notLoaded": "The code could not be read.",
   "row.edit": "Edit",
   "row.delete": "Delete",
-  "row.confirmDelete": "Click again to delete",
   "panel.notEdited": "The code was not changed",
-  "panel.notRemoved": "The code was not deleted"
+  "panel.notRemoved": "The code was not deleted",
+  "confirm.deleteMessage": "Delete \"%1\" permanently?",
+  "confirm.cannotUndo": "This cannot be undone."
 }

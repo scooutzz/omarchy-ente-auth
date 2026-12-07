@@ -59,7 +59,8 @@
   "form.notLoaded": "Não foi possível ler o código.",
   "row.edit": "Editar",
   "row.delete": "Excluir",
-  "row.confirmDelete": "Clique de novo para excluir",
   "panel.notEdited": "O código não foi alterado",
-  "panel.notRemoved": "O código não foi excluído"
+  "panel.notRemoved": "O código não foi excluído",
+  "confirm.deleteMessage": "Excluir \"%1\" permanentemente?",
+  "confirm.cannotUndo": "Isso não pode ser desfeito."
 }

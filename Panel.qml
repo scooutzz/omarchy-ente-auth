@@ -60,9 +60,14 @@ Panel {
   // The code the form is changing, empty while it is adding one.
   property string editingId: ""
 
-  // The code whose removal was asked for and is waiting for the second
-  // click. Removing a code cannot be undone, so it takes two.
-  property string armedDeleteId: ""
+  // The code the panel is asking about, empty while it asks nothing.
+  property string confirmDeleteId: ""
+  // The name the confirmation shows, so the answer is about a code and not
+  // about a list of them.
+  property string confirmDeleteName: ""
+  // Whether the confirmation takes an answer yet. A second click of a double
+  // click must not delete a code.
+  property bool confirmReady: false
 
   readonly property int clearAfterSeconds: Math.max(0, Number(root.setting("clearClipboardAfter", 30)))
   readonly property color foreground: bar ? bar.foreground : Commons.Color.foreground
@@ -212,22 +217,39 @@ Panel {
     root.view = "add"
     root.formError = ""
     root.cursorActive = false
-    root.armedDeleteId = ""
+    root.cancelDelete()
     showProc.command = [root.bridge.cliPath, "show", id]
     showProc.running = true
   }
 
-  // Removing a code cannot be undone, so the first click only arms it and
-  // the second one does it.
+  // Deleting a code cannot be undone, so the panel asks first.
   function requestDelete(id) {
     if (id === "") return
-    if (root.armedDeleteId !== id) {
-      root.armedDeleteId = id
-      disarmTimer.restart()
-      return
+    var account = null
+    for (var i = 0; i < root.bridge.accounts.length; i++) {
+      var candidate = root.bridge.accounts[i]
+      if (candidate && String(candidate.id) === id) { account = candidate; break }
     }
-    root.armedDeleteId = ""
-    disarmTimer.stop()
+    if (!account) return
+
+    root.confirmDeleteId = id
+    root.confirmDeleteName = Model.cleanText(account.label || account.name, 60)
+    root.confirmReady = false
+    confirmGuard.restart()
+  }
+
+  function cancelDelete() {
+    root.confirmDeleteId = ""
+    root.confirmDeleteName = ""
+    root.confirmReady = false
+    confirmGuard.stop()
+  }
+
+  function confirmDelete() {
+    // A double click must not answer the question it just asked.
+    if (!root.confirmReady) return
+    var id = root.confirmDeleteId
+    root.cancelDelete()
     if (root.bridge.cliPath === "" || deleteProc.running) return
     deleteProc.command = [root.bridge.cliPath, "delete", id]
     deleteProc.running = true
@@ -248,7 +270,9 @@ Panel {
     root.view = ""
     root.scanning = false
     root.editingId = ""
-    root.armedDeleteId = ""
+    root.confirmDeleteId = ""
+    root.confirmDeleteName = ""
+    root.confirmReady = false
     root.formIssuer = ""
     root.formAccount = ""
     root.formSecret = ""
@@ -500,12 +524,13 @@ Panel {
     }
   }
 
-  // A removal that was asked for and not confirmed is forgotten.
+  // The confirmation starts refusing answers, so the second click of a double
+  // click cannot delete the code.
   Timer {
-    id: disarmTimer
-    interval: 4000
+    id: confirmGuard
+    interval: 250
     repeat: false
-    onTriggered: root.armedDeleteId = ""
+    onTriggered: root.confirmReady = true
   }
 
   // ---- setup actions -----------------------------------------------------
@@ -705,6 +730,13 @@ Panel {
         // into the search.
         Keys.priority: Keys.BeforeItem
         Keys.onPressed: function(event) {
+          // The confirmation takes every key while it is open, so nothing
+          // reaches the list behind it.
+          if (root.confirmDeleteId !== "") {
+            deleteConfirm.handleKey(event)
+            event.accepted = true
+            return
+          }
           // Ctrl-n opens the form that adds a code; ctrl-e and ctrl-d work on
           // the code under the cursor.
           if (event.modifiers & Qt.ControlModifier) {
@@ -1278,6 +1310,22 @@ Panel {
             }
           }
         }
+
+        // ---------- the confirmation ----------
+        // Deleting a code cannot be undone, so the panel asks first, and
+        // names the code it is asking about.
+        ConfirmDialog {
+          id: deleteConfirm
+          anchors.fill: parent
+          opened: root.confirmDeleteId !== ""
+          message: strings.t("confirm.deleteMessage").arg(root.confirmDeleteName)
+            + "\n" + strings.t("confirm.cannotUndo")
+          cancelText: strings.t("form.cancel")
+          confirmText: strings.t("row.delete")
+          fontFamily: root.fontFamily
+          onCanceled: root.cancelDelete()
+          onConfirmed: root.confirmDelete()
+        }
       }
     }
   }
@@ -1447,12 +1495,11 @@ Panel {
         onClicked: root.openEdit(String(row.account.id))
       }
 
-      // Removing a code cannot be undone, so the first click only arms it.
+      // Deleting a code cannot be undone, so the panel asks first.
       PanelActionButton {
-        readonly property bool armed: root.armedDeleteId === String(row.account.id)
-        iconText: armed ? "\u{F0C7D}" : "\u{F0A7A}"
-        tooltipText: armed ? strings.t("row.confirmDelete") : strings.t("row.delete")
-        foreground: armed ? root.urgent : root.foreground
+        iconText: "\u{F0A7A}"
+        tooltipText: strings.t("row.delete")
+        foreground: root.foreground
         // The kit paints a destructive action red when the pointer is on it.
         hoverColor: root.urgent
         fontFamily: root.fontFamily
