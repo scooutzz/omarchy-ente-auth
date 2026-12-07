@@ -36,8 +36,13 @@ Item {
 
   // ---- state -------------------------------------------------------------
 
+  // The client of this plugin: it reads and writes the vault.
   property string cliPath: ""
   property bool cliResolved: false
+  // The official Ente CLI: it is used for one thing, signing in.
+  property string entePath: ""
+  property bool enteResolved: false
+
   property var accounts: []
   property var codes: ({})
 
@@ -53,14 +58,17 @@ Item {
   readonly property bool signedOut: status === "signed-out"
   readonly property bool cliMissing: status === "no-cli"
   readonly property bool busy: listing || pending > 0
+  // Anything the setup has to put in place before the panel can work.
+  readonly property bool needsSetup: root.cliMissing || root.entePath === ""
 
   // ---- lifecycle ---------------------------------------------------------
 
   function start() {
     root.active = true
-    // The client is looked for again every time the panel opens: it may have
-    // been installed since, and the setting may point somewhere else now.
+    // The programs are looked for again every time the panel opens: they may
+    // have been installed since, and the setting may point somewhere else now.
     root.cliResolved = false
+    root.enteResolved = false
     root.resolve()
   }
 
@@ -72,10 +80,13 @@ Item {
     if (root.configuredPath !== "") {
       root.cliPath = root.configuredPath
       root.cliResolved = true
+      root.entePath = ""
+      root.enteResolved = true
       root.refreshList()
       return
     }
     root.cliPath = ""
+    root.entePath = ""
     resolveProc.running = true
   }
 
@@ -254,18 +265,26 @@ Item {
   // system has, so a release installed side by side with an older package is
   // the one that gets used. The command is fixed and nothing untrusted goes
   // into it.
+  // Looks for both programs at once and answers one line each: the client of
+  // this plugin first, then the Ente CLI. A program that is not there gets an
+  // empty line, so the two never shift into each other. A copy installed for
+  // the user wins over the one the system has, so a release and an older
+  // package can live side by side. The command is fixed and nothing untrusted
+  // goes into it.
   Process {
     id: resolveProc
-    command: ["sh", "-c", "if [ -x \"$HOME/.local/bin/ente-client\" ]; then printf %s \"$HOME/.local/bin/ente-client\"; else command -v ente-client 2>/dev/null || true; fi"]
+    command: ["sh", "-c", "for name in ente-client ente; do if [ -x \"$HOME/.local/bin/$name\" ]; then printf '%s\\n' \"$HOME/.local/bin/$name\"; else command -v \"$name\" 2>/dev/null || printf '\\n'; fi; done"]
     stdout: StdioCollector {
       waitForEnd: true
       onStreamFinished: {
-        var found = String(text || "").trim().split("\n")[0]
-        if (found !== "") root.cliPath = found
+        var lines = String(text || "").split("\n")
+        root.cliPath = String(lines[0] || "").trim()
+        root.entePath = String(lines[1] || "").trim()
       }
     }
     onExited: {
       root.cliResolved = true
+      root.enteResolved = true
       if (root.cliPath === "") {
         root.status = "no-cli"
       } else {

@@ -70,6 +70,12 @@ Panel {
   property bool confirmReady: false
 
   readonly property int clearAfterSeconds: Math.max(0, Number(root.setting("clearClipboardAfter", 30)))
+
+  // The folder the plugin lives in, so the setup can run the script that
+  // came with it wherever the plugin was installed.
+  readonly property string pluginDir: Qt.resolvedUrl("Panel.qml").toString()
+    .replace(/^file:\/\//, "")
+    .replace(/Panel\.qml$/, "")
   readonly property color foreground: bar ? bar.foreground : Commons.Color.foreground
   readonly property color urgent: bar ? bar.urgent : Commons.Color.urgent
   readonly property color accent: Commons.Color.accent
@@ -532,23 +538,20 @@ Panel {
   // The steps between a bare machine and a working panel. Each one opens a
   // floating terminal, where the password prompt and the login prompt have
   // somewhere to go.
+  // The steps between a bare machine and a working panel.
+  //
+  // One step does it all: the script installs the Ente CLI, which signs in,
+  // and the client of this plugin, which reads and writes the vault, and
+  // then it signs in. It is the same script that comes with the plugin, so
+  // what the panel offers is what the repository holds.
   function buildSetupActions() {
     var actions = []
-    if (root.bridge.cliMissing) {
+    var needsSetup = root.bridge.needsSetup || root.bridge.signedOut
+    if (needsSetup) {
       actions.push({
-        id: "install",
-        label: strings.t("action.install"),
-        // The official release, installed for the user: no root, no
-        // password, and always the current version.
-        terminal: "mkdir -p $HOME/.local/bin; url=$(curl -fsSL https://api.github.com/repos/ente/ente/releases/latest | grep -o 'https://[^\"]*linux-amd64.tar.gz' | head -1); curl -fsSL $url | tar xz -C $HOME/.local/bin"
-      })
-    }
-    if (root.bridge.signedOut) {
-      actions.push({
-        id: "login",
-        label: strings.t("action.login"),
-        // The CLI that was found is the one that signs in.
-        terminal: (root.bridge.cliPath || "ente") + " account login --app auth"
+        id: "setup",
+        label: strings.t("action.setup"),
+        terminal: "sh '" + root.pluginDir.replace(/'/g, "'\\''") + "install.sh'"
       })
     }
     if (root.bridge.status === "error" || root.bridge.status === "offline") {

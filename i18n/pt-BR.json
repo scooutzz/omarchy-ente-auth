@@ -21,14 +21,12 @@
   "panel.loading": "Carregando…",
   "panel.offline": "Offline",
   "panel.offlineHint": "Mostrando os códigos da última sincronização.",
-  "panel.noCli": "A CLI do Ente não está instalada",
-  "panel.noCliHint": "Instale para ler seus códigos.",
+  "panel.noCli": "O Ente Auth ainda não está configurado",
+  "panel.noCliHint": "Instale o que o painel precisa e entre na conta. Leva um minuto.",
   "panel.signedOut": "Você não está conectado ao Ente",
   "panel.signedOutHint": "Entre uma vez e os códigos ficam disponíveis.",
   "panel.error": "Algo deu errado",
   "panel.retryHint": "Tente de novo em instantes.",
-  "action.install": "Instalar a CLI do Ente",
-  "action.login": "Entrar no Ente",
   "action.retry": "Tentar de novo",
   "panel.type.totp": "TOTP",
   "panel.type.hotp": "HOTP",
@@ -62,5 +60,6 @@
   "panel.notEdited": "O código não foi alterado",
   "panel.notRemoved": "O código não foi excluído",
   "confirm.deleteMessage": "Excluir \"%1\" permanentemente?",
-  "confirm.cannotUndo": "Isso não pode ser desfeito."
+  "confirm.cannotUndo": "Isso não pode ser desfeito.",
+  "action.setup": "Configurar o Ente Auth"
 }

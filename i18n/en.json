@@ -21,14 +21,12 @@
   "panel.loading": "Loading…",
   "panel.offline": "Offline",
   "panel.offlineHint": "Showing the codes from the last sync.",
-  "panel.noCli": "The Ente CLI is not installed",
-  "panel.noCliHint": "Install it to read your codes.",
+  "panel.noCli": "Ente Auth is not set up yet",
+  "panel.noCliHint": "Install what the panel needs and sign in. It takes a minute.",
   "panel.signedOut": "You are not signed in to Ente",
   "panel.signedOutHint": "Sign in once and the codes are yours to read.",
   "panel.error": "Something went wrong",
   "panel.retryHint": "Try again in a moment.",
-  "action.install": "Install the Ente CLI",
-  "action.login": "Sign in to Ente",
   "action.retry": "Try again",
   "panel.type.totp": "TOTP",
   "panel.type.hotp": "HOTP",
@@ -62,5 +60,6 @@
   "panel.notEdited": "The code was not changed",
   "panel.notRemoved": "The code was not deleted",
   "confirm.deleteMessage": "Delete \"%1\" permanently?",
-  "confirm.cannotUndo": "This cannot be undone."
+  "confirm.cannotUndo": "This cannot be undone.",
+  "action.setup": "Set up Ente Auth"
 }
