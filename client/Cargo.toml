@@ -28,3 +28,9 @@ url = "2"
 
 [profile.release]
 opt-level = 2
+# The client is downloaded, so it is worth making it small: no debug
+# information, one codegen unit and link time optimisation.
+strip = true
+lto = true
+codegen-units = 1
+panic = "abort"

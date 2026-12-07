@@ -64,17 +64,24 @@ if [ -x "$CLIENT_BIN" ]; then
 else
   installed=no
 
-  # A released client for this machine needs no toolchain at all.
+  # A released client for this machine needs no toolchain at all. The
+  # address is the one the browser downloads from, not the one the API
+  # answers on, which would hand back a description of the file instead of
+  # the file.
   if [ -n "$CLIENT" ]; then
     url=$(curl -fsSL "https://api.github.com/repos/${REPO}/releases/latest" 2>/dev/null \
-      | grep -o "https://[^\"]*ente-client-${CLIENT}" | head -1 || true)
+      | grep -o "https://github.com/[^\"]*/releases/download/[^\"]*ente-client-${CLIENT}" \
+      | head -1 || true)
     if [ -n "$url" ]; then
       say "Downloading the client…"
-      if curl -fsSL "$url" -o "$CLIENT_BIN"; then
-        chmod +x "$CLIENT_BIN"
+      if curl -fsSL "$url" -o "$CLIENT_BIN" && chmod +x "$CLIENT_BIN" \
+        && "$CLIENT_BIN" --version >/dev/null 2>&1; then
         installed=yes
       else
+        # A download that does not run is worse than none: the build below
+        # takes over.
         rm -f "$CLIENT_BIN"
+        note "The download did not work; building instead."
       fi
     fi
   fi

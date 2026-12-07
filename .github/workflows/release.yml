@@ -1,0 +1,74 @@
+name: release
+
+# A tag is all it takes: the client is built for both architectures and
+# published to the release, which is where the setup script looks for it.
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: build ${{ matrix.target }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64
+            runner: ubuntu-latest
+          - target: aarch64
+            runner: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: client
+          key: release-${{ matrix.target }}
+
+      - name: Build
+        run: cargo build --release
+        working-directory: client
+
+      - name: The client answers
+        run: ./target/release/ente-client --version
+        working-directory: client
+
+      # The setup script looks for the asset by this exact name.
+      - name: Name the binary
+        run: cp client/target/release/ente-client "ente-client-${{ matrix.target }}"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ente-client-${{ matrix.target }}
+          path: ente-client-${{ matrix.target }}
+          if-no-files-found: error
+
+  publish:
+    name: publish
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: assets
+          merge-multiple: true
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${GITHUB_REF_NAME}"
+          gh release create "$version" assets/ente-client-* \
+            --title "$version" \
+            --notes "The client the Ente Auth panel needs. The panel's setup step downloads it; there is nothing to do by hand." \
+            --verify-tag

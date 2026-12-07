@@ -1,0 +1,83 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  client:
+    name: client
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: client
+
+      - name: Tests
+        run: cargo test --release
+        working-directory: client
+
+      - name: Build
+        run: cargo build --release
+        working-directory: client
+
+      - name: The client answers
+        run: |
+          ./target/release/ente-client --version
+          ./target/release/ente-client --help > /dev/null
+          # The setup script and the panel call these; they must not fail on
+          # a machine with no vault.
+          ./target/release/ente-client --json --offline status || true
+        working-directory: client
+
+  plugin:
+    name: plugin
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: The panel's helpers
+        run: node tests/test_model.js
+
+      - name: The setup script parses
+        run: sh -n install.sh
+
+      - name: The translation catalogues agree
+        run: |
+          python3 - <<'PY'
+          import json, sys
+
+          def flat(d, prefix=""):
+              for key, value in d.items():
+                  if isinstance(value, dict):
+                      yield from flat(value, prefix + key + ".")
+                  else:
+                      yield prefix + key, value
+
+          with open("i18n/en.json", encoding="utf-8") as handle:
+              english = dict(flat(json.load(handle)))
+          with open("i18n/pt-BR.json", encoding="utf-8") as handle:
+              brazilian = dict(flat(json.load(handle)))
+
+          missing = sorted(set(english) - set(brazilian))
+          extra = sorted(set(brazilian) - set(english))
+          if missing or extra:
+              print("en only:", missing)
+              print("pt-BR only:", extra)
+              sys.exit(1)
+          empty = [k for k, v in {**english, **brazilian}.items() if not str(v).strip()]
+          if empty:
+              print("empty:", empty)
+              sys.exit(1)
+          print(f"{len(english)} strings in both catalogues")
+          PY

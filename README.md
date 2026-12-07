@@ -6,49 +6,8 @@ The bar carries a single key icon. Click it and a panel opens with every
 account, its current code, and the seconds left before that code changes.
 Click a code — or press Enter — and it is copied, and the panel steps aside.
 
-## How it gets the codes
-
-The plugin talks to the official [Ente CLI](https://ente.com/help/cli). The
-CLI is the only thing that ever holds your account secrets: it decrypts them
-and hands back a finished code. The plugin never sees a secret, and no code is
-written to disk.
-
-```
-ente auth code list --json --no-input     # the accounts
-ente auth code view <id> --json --no-input # one code and its expiry
-```
-
-## Requirements
-
-The Ente CLI, on your `PATH`. The panel offers to install it for you — it
-opens a floating terminal that fetches the current release, no root and no
-password needed:
-
-```sh
-mkdir -p $HOME/.local/bin
-url=$(curl -fsSL https://api.github.com/repos/ente/ente/releases/latest \
-  | grep -o 'https://[^"]*linux-amd64.tar.gz' | head -1)
-curl -fsSL $url | tar xz -C $HOME/.local/bin
-```
-
-The AUR package works too, and the plugin falls back to it:
-
-```sh
-omarchy pkg aur add ente-cli-bin
-```
-
-A copy of the CLI installed for the user (`~/.local/bin/ente`) is preferred
-over the one the system has, so a release and an older package can live side
-by side.
-
-Then sign in once. The panel offers this as well, in a floating terminal:
-
-```sh
-ente account login --app auth
-```
-
-The codes themselves are still managed in the Ente Auth app; the CLI only
-reads them.
+The panel also adds, changes and removes codes, so nothing has to be done in
+another window.
 
 ## Install
 
@@ -63,25 +22,60 @@ like with:
 omarchy bar move enteauth.bar --section left
 ```
 
-## Adding a code
+## First run
 
-**Add code** is the first row of the list, and `Ctrl-n` opens the same form
-from anywhere in the panel.
+Open the panel. It will say that Ente Auth is not set up yet, and offer a
+single step. Click it, and a terminal opens that:
 
-The form carries the fields the Ente Auth app has: the type (TOTP, HOTP or
-Steam), the issuer, the account and the secret. The algorithm, the number of
-digits and the period sit behind **Advanced**, because they are almost always
-the defaults.
+1. installs the official Ente CLI, used for one thing: signing in;
+2. installs the client of this plugin, which reads and writes the vault;
+3. signs in to your Ente account.
+
+Nothing needs root or a password, and both programs go to `~/.local/bin`.
+Whatever is already installed is left alone, so the step can be run again.
+
+The client is downloaded from this repository's releases for your machine.
+On a machine with no release to download, it is built from the source that
+came with the plugin, which needs a [Rust toolchain](https://rustup.rs).
+
+## How it gets the codes
+
+The plugin does not talk to the Ente CLI for the codes. It talks to its own
+client, `ente-client`, which speaks to the Ente API directly.
+
+The client reads the state the Ente CLI keeps on this machine — the key in
+the keyring and the vault file, which hold the master key of the account and
+the token of the session — so no password is ever asked for. The codes are
+sealed the way the Ente client seals them, with the same crates the Ente
+client uses, so the two read each other's vaults.
+
+The codes are cached the way the server holds them: sealed. A read that
+follows a read is answered from the disk, and the panel keeps showing the
+codes of the last sync when the network is away.
+
+## Using it
+
+**Copy** a code by clicking it, or with `Enter`.
+
+**Add** a code with the `+` beside the title, or `Ctrl-n`. The form carries
+the fields the Ente Auth app has: the type (TOTP, HOTP or Steam), the issuer,
+the account and the secret. The algorithm, the number of digits and the
+period sit behind **Advanced**, because they are almost always the defaults.
 
 The QR button in the corner scans a QR code on the screen: the screen freezes,
 you drag over the code, and the form fills itself in. What it reads can be
 corrected before the code is added.
 
-**Add** hands the `otpauth://` link to the Ente Auth app, which imports it
-into the vault — the codes live in the app's vault, and the CLI reads them
-from there.
+**Change** a code with the pencil on its row, or `Ctrl-e`. The form opens
+filled with what the code already holds. What the form cannot show — the
+notes, the tags, whether it is pinned, its icon, the counter of an HOTP code
+— is kept as it was.
 
-If the app is not signed in, it says so and the code is not added.
+**Remove** a code with the bin on its row, or `Ctrl-d`. The panel asks first,
+naming the code, because this cannot be undone.
+
+Typing filters the accounts, so the search line takes the focus as soon as the
+panel opens.
 
 ## Settings
 
@@ -89,7 +83,7 @@ If the app is not signed in, it says so and the code is not added.
 | --- | --- |
 | `clearClipboardAfter` | How long a copied code stays in the clipboard, in seconds (30 by default, 0 keeps it). |
 | `refreshSeconds` | How often the codes are refreshed while the panel is open (25s by default). |
-| `cliPath` | Path to the `ente` binary, when it is not on your `PATH`. |
+| `cliPath` | Path to the `ente-client` binary, when it is not on your `PATH`. |
 
 Settings live in `~/.config/omarchy/shell.json` under the widget's entry, and
 can also be changed from the Omarchy settings panel.
@@ -98,14 +92,13 @@ can also be changed from the Omarchy settings panel.
 
 | Key | What it does |
 | --- | --- |
-| `Ctrl-j` / `Ctrl-k` | Move between accounts |
-| `Up` / `Down` | Move between accounts |
-| `Ctrl-n` | Open the form that adds a code |
+| `Up` / `Down` | Move between codes |
+| `Ctrl-j` / `Ctrl-k` | Move between codes |
 | `Enter` | Copy the selected code |
+| `Ctrl-n` | Add a code |
+| `Ctrl-e` | Change the selected code |
+| `Ctrl-d` | Remove the selected code |
 | `Esc` | Close the panel (in the form: go back to the list) |
-
-Typing filters the accounts, so the search line takes the focus as soon as the
-panel opens.
 
 The widget also answers on the shell's socket, which is handy for a
 keybinding:
@@ -123,11 +116,11 @@ omarchy-shell enteauth.bar refresh          # sync again
   the clipboard still holds that code, never a copy of your own.
 - **The process list.** The code is handed to `wl-copy` over its standard
   input, so it never appears in a command line that anything on the machine
-  could read. The one exception is the import: the Ente Auth app takes the
-  `otpauth://` link as an argument, which is how the app receives it, and the
-  link is cleared from the clipboard right after.
-- **The disk.** Nothing is written: no code, no secret, no cache file. The
-  CLI keeps its own encrypted cache where it keeps it.
+  could read.
+- **The disk.** The panel writes nothing. The client keeps a cache at
+  `~/.local/state/enteauth.bar/cache.json`, readable by its owner alone, and
+  it holds the codes the way the server does: sealed with the key of the
+  vault. No secret reaches it in the clear.
 - **Untrusted text.** Account names come from a server. They are length
   limited, stripped of control characters and always rendered as plain text.
 
@@ -137,6 +130,8 @@ omarchy-shell enteauth.bar refresh          # sync again
 omarchy plugin validate ~/.config/omarchy/plugins/enteauth.bar
 python3 tests/test_catalogs.py
 node tests/test_model.js
+node tests/test_client.js     # needs the client and a vault; skips without them
+cd client && cargo test
 ```
 
 The plugin reloads itself when a file under its folder changes. If a change
@@ -146,8 +141,9 @@ does not show up:
 omarchy-shell shell rescanPlugins
 ```
 
-The Ente CLI caches its codes locally, so a panel opened without a network
-still shows the codes from the last sync, marked as offline.
+A release is made by tagging: pushing a `v*` tag builds the client for
+`x86_64` and `aarch64` and publishes it, which is where the setup step looks
+for it.
 
 ## License
 
