@@ -3,15 +3,14 @@ import Quickshell
 import Quickshell.Io
 import "Model.js" as Model
 
-// Talks to the Ente CLI.
+// Talks to the Ente client.
 //
-// The CLI is the only thing that ever holds the account secrets: it decrypts
-// them and hands back a finished code. Nothing here reads a secret, and no
-// code is ever written to disk.
+// The client is the only thing that ever holds the account secrets: it
+// decrypts them and hands back a finished code. Nothing here reads a secret,
+// and no code is ever written to disk.
 //
-// Every command runs with --no-input so the CLI can never stop and ask a
-// question inside the shell, and code reads prefer the CLI's local cache so a
-// missing network leaves the panel with codes instead of emptying it.
+// Code reads prefer the client's own cache, so a missing network leaves the
+// panel with codes instead of emptying it.
 //
 // This is an Item rather than a plain QtObject only because the processes
 // and timers below are its children: a QtObject has no default property to
@@ -22,7 +21,7 @@ Item {
 
   // ---- configuration -----------------------------------------------------
 
-  // An explicit path to the CLI, taken from the widget's settings. Empty
+  // An explicit path to the client, taken from the widget's settings. Empty
   // means "find it on PATH".
   property string configuredPath: ""
 
@@ -59,7 +58,7 @@ Item {
 
   function start() {
     root.active = true
-    // The CLI is looked for again every time the panel opens: it may have
+    // The client is looked for again every time the panel opens: it may have
     // been installed since, and the setting may point somewhere else now.
     root.cliResolved = false
     root.resolve()
@@ -86,7 +85,7 @@ Item {
     if (root.cliPath === "" || listProc.running) return
     root.listing = true
     root.listErrorSeen = false
-    listProc.command = [root.cliPath, "auth", "code", "list", "--json", "--no-input"]
+    listProc.command = [root.cliPath, "--json", "list"]
     listProc.running = true
   }
 
@@ -171,7 +170,7 @@ Item {
       worker.payload = ""
       worker.errorPayload = ""
       worker.fromCache = true
-      worker.command = [root.cliPath, "auth", "code", "view", id, "--json", "--no-input", "--offline"]
+      worker.command = [root.cliPath, "--json", "--offline", "view", id]
       worker.running = true
     }
   }
@@ -197,7 +196,7 @@ Item {
       worker.fromCache = false
       worker.payload = ""
       worker.errorPayload = ""
-      worker.command = [root.cliPath, "auth", "code", "view", id, "--json", "--no-input"]
+      worker.command = [root.cliPath, "--json", "view", id]
       worker.running = true
       return
     }
@@ -251,13 +250,13 @@ Item {
   property var lastRequest: ({})
   property bool listErrorSeen: false
 
-  // Finds the CLI. A copy installed for the user wins over the one the
+  // Finds the client. A copy installed for the user wins over the one the
   // system has, so a release installed side by side with an older package is
   // the one that gets used. The command is fixed and nothing untrusted goes
   // into it.
   Process {
     id: resolveProc
-    command: ["sh", "-c", "if [ -x \"$HOME/.local/bin/ente\" ]; then printf %s \"$HOME/.local/bin/ente\"; else command -v ente 2>/dev/null || true; fi"]
+    command: ["sh", "-c", "if [ -x \"$HOME/.local/bin/ente-client\" ]; then printf %s \"$HOME/.local/bin/ente-client\"; else command -v ente-client 2>/dev/null || true; fi"]
     stdout: StdioCollector {
       waitForEnd: true
       onStreamFinished: {
@@ -290,13 +289,13 @@ Item {
       // The stderr collector and the exit signal have no guaranteed order,
       // so the error is only recorded once.
       if (exitCode !== 0 && !root.listErrorSeen) {
-        root.applyListError("Error: the Ente CLI exited with status " + exitCode)
+        root.applyListError("Error: the client exited with status " + exitCode)
       }
       root.listErrorSeen = false
     }
   }
 
-  // One worker per concurrent code read. Reading a code is a separate CLI
+  // One worker per concurrent code read. Reading a code is a separate client
   // run, and a vault with a dozen accounts should not answer in a dozen
   // seconds: four at a time keeps the panel honest without flooding the
   // machine.
@@ -352,7 +351,7 @@ Item {
     onTriggered: root.refreshExpired()
   }
 
-  // The CLI may be installed, or the session may be signed in, while the
+  // The client may be installed, or the session may be signed in, while the
   // panel is open: the panel is where that happens, so it keeps looking.
   Timer {
     id: setupTimer
@@ -361,7 +360,7 @@ Item {
     running: root.active && (root.cliMissing || root.signedOut)
     onTriggered: {
       if (root.cliMissing) {
-        // The CLI may have been installed since the last look.
+        // The client may have been installed since the last look.
         root.cliResolved = false
         root.resolve()
       } else if (root.signedOut) {

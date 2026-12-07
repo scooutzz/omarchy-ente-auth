@@ -50,9 +50,9 @@
       {
         "key": "cliPath",
         "type": "string",
-        "label": "Path to the Ente CLI",
+        "label": "Path to the Ente client",
         "defaultValue": "",
-        "description": "Leave empty to find the ente command on PATH."
+        "description": "Leave empty to find the ente-client command on PATH."
       }
     ]
   }

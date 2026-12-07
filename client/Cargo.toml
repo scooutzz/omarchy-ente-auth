@@ -1,0 +1,30 @@
+[package]
+name = "ente-client"
+version = "0.1.0"
+edition = "2021"
+description = "A client for the Ente Auth vault: read, add, change and remove codes."
+license = "AGPL-3.0"
+
+[[bin]]
+name = "ente-client"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+base64 = "0.22"
+clap = { version = "4", features = ["derive"] }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+hmac = "0.13"
+crypto_secretbox = { version = "0.1", default-features = false, features = ["alloc", "salsa20"] }
+crypto_secretstream = "0.2"
+keyring = { version = "3", default-features = false, features = ["linux-native-sync-persistent", "crypto-rust"] }
+rand_core = { version = "0.6", features = ["getrandom"] }
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }
+serde = { version = "1", features = ["derive"] }
+sha1 = "0.11"
+sha2 = "0.11"
+serde_json = "1"
+url = "2"
+
+[profile.release]
+opt-level = 2

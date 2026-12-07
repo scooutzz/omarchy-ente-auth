@@ -133,7 +133,7 @@ function remainingFraction(validUntil, nowMs, periodSeconds) {
 
 // ---- errors --------------------------------------------------------------
 
-// The CLI reports failures on stderr as "Error: <message>". The two cases
+// The client reports failures on stderr as "Error: <message>". The two cases
 // worth telling apart are "there is no session" (the user has to sign in)
 // and "the server could not be reached" (the cached codes are still good).
 function classifyError(stderr) {
@@ -143,7 +143,8 @@ function classifyError(stderr) {
       text.indexOf("not signed in") !== -1 ||
       text.indexOf("no session") !== -1 ||
       text.indexOf("account login") !== -1) return "signed-out"
-  if (text.indexOf("connection") !== -1 ||
+  if (text.indexOf("could not reach") !== -1 ||
+      text.indexOf("connection") !== -1 ||
       text.indexOf("network") !== -1 ||
       text.indexOf("timeout") !== -1 ||
       text.indexOf("no such host") !== -1 ||

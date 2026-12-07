@@ -12,7 +12,7 @@
   "panel.scanFailed": "Não foi possível ler o QR code",
   "panel.scanFailedHint": "Tente de novo, ou adicione o código no app Ente Auth.",
   "panel.notAdded": "O código não foi adicionado",
-  "panel.notAddedHint": "Talvez o app Ente Auth precise estar conectado.",
+  "panel.notAddedHint": "Verifique se você está conectado ao Ente Auth.",
   "panel.hint": "enter copia · ctrl-j ctrl-k move · esc fecha",
   "panel.empty": "Nenhum código ainda",
   "panel.emptyHint": "Adicione um código no app Ente Auth e ele aparece aqui.",

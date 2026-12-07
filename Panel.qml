@@ -44,7 +44,6 @@ Panel {
   property string copiedValue: ""
   property double nowMs: Date.now()
   property bool scanning: false
-  property int accountsBeforeAdd: 0
 
   // ---- the form ----------------------------------------------------------
 
@@ -214,7 +213,8 @@ Panel {
     if (field) field.forceActiveFocus()
   }
 
-  // The link the app imports. Nothing is handed over without a secret.
+  // The link the client adds to the vault. Nothing is handed over without a
+  // secret.
   function buildUri() {
     var uri = Model.buildOtpAuthUri({
       issuer: root.formIssuer,
@@ -236,37 +236,18 @@ Panel {
   function submitForm() {
     var uri = root.buildUri()
     if (uri === "") return
-    root.accountsBeforeAdd = root.bridge.accounts.length
-    addProc.command = ["enteauth", uri]
+    // The client writes the code to the server and brings its cache up to
+    // date, so the list follows as soon as it answers.
+    addProc.command = [root.bridge.cliPath, "add", uri]
     addProc.running = true
     root.closeForm()
-    // The app syncs the new code to the server; the list follows a moment
-    // later.
-    root.refreshLater.restart()
   }
 
-  // The new code reaches the server a moment after the app imported it.
-  Timer {
-    id: addRefreshTimer
-    interval: 6000
-    repeat: false
-    onTriggered: {
-      root.scanning = false
-      root.bridge.refreshList()
-      root.bridge.requestCodes(true)
-      // The app was asked to import the code. If the vault did not grow, it
-      // did not: the usual reason is an app that is not signed in.
-      if (root.accountsBeforeAdd > 0 && root.bridge.accounts.length <= root.accountsBeforeAdd) {
-        root.notifyNotAdded()
-      }
-      root.accountsBeforeAdd = 0
-    }
-  }
-
-  function notifyNotAdded() {
+  // The code was not added: the client says why.
+  function notifyNotAdded(detail) {
     notifyProc.command = [
       "omarchy-notification-send", "-g", "󰐲", "-u", "critical",
-      strings.t("panel.notAdded"), strings.t("panel.notAddedHint")
+      strings.t("panel.notAdded"), Model.cleanText(detail, 160) || strings.t("panel.notAddedHint")
     ]
     notifyProc.running = true
   }
@@ -369,14 +350,30 @@ Panel {
     }
   }
 
+  // Adds a code to the vault. The client answers on its own, so the list is
+  // read again the moment it does.
   Process {
     id: addProc
+
+    property string failure: ""
+
     stderr: StdioCollector {
       waitForEnd: true
       onStreamFinished: {
         var message = String(text || "").trim()
         if (message !== "") console.warn("ente-auth", message)
+        addProc.failure = message
       }
+    }
+
+    onExited: function(exitCode) {
+      if (exitCode === 0) {
+        root.bridge.refreshList()
+        root.bridge.requestCodes(true)
+      } else {
+        root.notifyNotAdded(addProc.failure)
+      }
+      addProc.failure = ""
     }
   }
 
