@@ -198,4 +198,5 @@ for it.
 
 ## License
 
-AGPL-3.0, like the Ente client whose crypto this plugin reuses.
+AGPL-3.0, like the Ente client whose crypto this plugin reuses. The full
+text is in `LICENSE`, and `NOTICE` carries the copyright and the attribution.

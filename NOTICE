@@ -1,0 +1,15 @@
+Ente Auth for Omarchy
+Copyright (C) 2026 Fabio de Almeida
+
+This program is free software: you can redistribute it and/or modify it
+under the terms of the GNU Affero General Public License as published by the
+Free Software Foundation, either version 3 of the License, or (at your
+option) any later version. See LICENSE for the full text.
+
+The client in client/ follows the Ente client's cryptography and its wire
+format, so that the two can read each other's vaults:
+
+    Ente (https://github.com/ente-io/ente), AGPL-3.0
+
+It depends on the crates listed in client/Cargo.toml, each under its own
+licence.
