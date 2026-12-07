@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "io.github.scooutzz.ente-auth",
   "name": "Ente Auth",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "author": "Fabio de Almeida",
   "license": "AGPL-3.0",
   "description": "Two-factor codes from Ente Auth in the Omarchy bar.",

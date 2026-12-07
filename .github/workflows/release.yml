@@ -70,12 +70,18 @@ jobs:
           path: assets
           merge-multiple: true
 
+      # The installer compares what it downloads with these, so it never runs
+      # a binary it has not checked.
+      - name: Digest the binaries
+        working-directory: assets
+        run: sha256sum ente-client-* > SHA256SUMS
+
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           version="${GITHUB_REF_NAME}"
-          gh release create "$version" assets/ente-client-* \
+          gh release create "$version" assets/ente-client-* assets/SHA256SUMS \
             --title "$version" \
-            --notes "The client the Ente Auth panel needs. The panel's setup step downloads it; there is nothing to do by hand." \
+            --notes "The client the Ente Auth panel needs. The panel's setup step downloads it, checks it against SHA256SUMS, and installs it; there is nothing to do by hand." \
             --verify-tag

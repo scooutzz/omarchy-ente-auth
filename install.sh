@@ -12,12 +12,23 @@
 #
 # Both go to ~/.local/bin, which needs no root and no password. Whatever is
 # already installed is left alone, so the script can be run again.
+#
+# Nothing is run before it is checked. Each artifact comes from a pinned
+# release, into a staging directory outside ~/.local/bin, and is compared
+# with the digests published with that release before it is installed. The
+# client handles authentication secrets, so this is not a detail.
 
 set -eu
 
 BIN="${HOME}/.local/bin"
 PLUGIN=$(cd "$(dirname "$0")" && pwd)
 REPO="scooutzz/omarchy-ente-auth"
+
+# The Ente CLI release this plugin was reviewed against. Bump it deliberately,
+# together with the digests it is checked against: the installer never takes
+# whatever is newest.
+ENTE_CLI_TAG="ente-cli-v0.4.7"
+
 mkdir -p "$BIN"
 
 say() { printf '\n\033[1m%s\033[0m\n' "$1"; }
@@ -32,6 +43,26 @@ case "$(uname -m)" in
   *) ARCH=""; CLIENT="" ;;
 esac
 
+# The client release is pinned to the version of the plugin, so a plugin
+# always installs the client it was reviewed with.
+VERSION=$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' \
+  "${PLUGIN}/manifest.json" | head -1)
+[ -n "$VERSION" ] || fail "Could not read the version of the plugin."
+
+# Nothing is unpacked into the executable directory: everything lands here
+# first, and only the expected file is taken out of it.
+STAGE=$(mktemp -d)
+trap 'rm -rf "$STAGE"' EXIT INT TERM
+
+# Whether a file matches the digest the release publishes for it.
+verify() {
+  # $1 the file, $2 the published digests, $3 the name they use
+  want=$(awk -v name="$3" '$2 == name { print $1; exit }' "$2" 2>/dev/null)
+  [ -n "$want" ] || return 1
+  got=$(sha256sum "$1" | cut -d' ' -f1)
+  [ "$want" = "$got" ]
+}
+
 # ---- the Ente CLI: it signs in, nothing else ------------------------------
 
 ENTE="${BIN}/ente"
@@ -41,18 +72,22 @@ else
   [ -n "$ARCH" ] || fail "There is no Ente CLI for $(uname -m)."
   say "Installing the Ente CLI…"
 
-  # The newest release of the repository is not the CLI's, so the tags are
-  # read and the newest one that belongs to the CLI is picked.
-  tag=$(curl -fsSL "https://api.github.com/repos/ente/ente/releases?per_page=30" \
-    | grep -o '"tag_name": *"ente-cli-[^"]*"' | head -1 | cut -d'"' -f4)
-  [ -n "$tag" ] || fail "Could not find the latest Ente CLI release."
+  base="https://github.com/ente/ente/releases/download/${ENTE_CLI_TAG}"
+  # The asset is named after the tag, which already says it is the CLI.
+  archive="${ENTE_CLI_TAG}-linux-${ARCH}.tar.gz"
 
-  url="https://github.com/ente/ente/releases/download/${tag}/${tag}-linux-${ARCH}.tar.gz"
-  archive=$(mktemp)
-  curl -fsSL "$url" -o "$archive" || fail "Could not download the Ente CLI."
-  tar xzf "$archive" -C "$BIN" || fail "Could not unpack the Ente CLI."
-  rm -f "$archive"
-  note "Installed ${tag}."
+  curl -fsSL "${base}/${archive}" -o "${STAGE}/${archive}" \
+    || fail "Could not download the Ente CLI."
+  curl -fsSL "${base}/SHA256SUMS" -o "${STAGE}/ente-sums" \
+    || fail "Could not download the digests of the Ente CLI."
+  verify "${STAGE}/${archive}" "${STAGE}/ente-sums" "$archive" \
+    || fail "The Ente CLI does not match the digests published with ${ENTE_CLI_TAG}."
+
+  mkdir -p "${STAGE}/cli"
+  tar xzf "${STAGE}/${archive}" -C "${STAGE}/cli" || fail "Could not unpack the Ente CLI."
+  [ -f "${STAGE}/cli/ente" ] || fail "The Ente CLI archive holds no ente."
+  install -m 0755 "${STAGE}/cli/ente" "$ENTE"
+  note "Installed ${ENTE_CLI_TAG}, digest checked."
 fi
 [ -x "$ENTE" ] || ENTE=$(command -v ente)
 
@@ -64,42 +99,36 @@ if [ -x "$CLIENT_BIN" ]; then
 else
   installed=no
 
-  # A released client for this machine needs no toolchain at all. The
-  # address is the one the browser downloads from, not the one the API
-  # answers on, which would hand back a description of the file instead of
-  # the file.
+  # A verified client for this machine needs no toolchain at all.
   if [ -n "$CLIENT" ]; then
-    url=$(curl -fsSL "https://api.github.com/repos/${REPO}/releases/latest" 2>/dev/null \
-      | grep -o "https://github.com/[^\"]*/releases/download/[^\"]*ente-client-${CLIENT}" \
-      | head -1 || true)
-    if [ -n "$url" ]; then
-      say "Downloading the client…"
-      if curl -fsSL "$url" -o "$CLIENT_BIN" && chmod +x "$CLIENT_BIN" \
-        && "$CLIENT_BIN" --version >/dev/null 2>&1; then
-        installed=yes
-      else
-        # A download that does not run is worse than none: the build below
-        # takes over.
-        rm -f "$CLIENT_BIN"
-        note "The download did not work; building instead."
-      fi
+    base="https://github.com/${REPO}/releases/download/v${VERSION}"
+    asset="ente-client-${CLIENT}"
+    say "Downloading the client…"
+    if curl -fsSL "${base}/${asset}" -o "${STAGE}/${asset}" \
+      && curl -fsSL "${base}/SHA256SUMS" -o "${STAGE}/client-sums" \
+      && verify "${STAGE}/${asset}" "${STAGE}/client-sums" "$asset"; then
+      install -m 0755 "${STAGE}/${asset}" "$CLIENT_BIN"
+      installed=yes
+      note "Installed v${VERSION}, digest checked."
+    else
+      note "No verified client for $(uname -m); building instead."
     fi
   fi
 
   # Without one, the client is built from the source that came with the
-  # plugin.
+  # plugin, with the lockfile it was reviewed with.
   if [ "$installed" = no ]; then
-    have cargo || fail "There is no client for $(uname -m), and no Rust toolchain to build one.
+    have cargo || fail "There is no verified client for $(uname -m), and no Rust toolchain to build one.
 Install Rust from https://rustup.rs and run this again."
     say "Building the client from source…"
-    if ! (cd "${PLUGIN}/client" && cargo build --release); then
+    if ! (cd "${PLUGIN}/client" && cargo build --release --locked); then
       # The keyring reaches the secret service over dbus, and its bindings
       # are built against the system library.
       fail "The client did not build. If the error names the system library dbus-1,
 install its headers: libdbus-1-dev on Debian and Ubuntu, dbus-devel on Fedora,
 dbus on Arch. Then run this again."
     fi
-    cp "${PLUGIN}/client/target/release/ente-client" "$CLIENT_BIN"
+    install -m 0755 "${PLUGIN}/client/target/release/ente-client" "$CLIENT_BIN"
   fi
   note "Installed to ${CLIENT_BIN}."
 fi
