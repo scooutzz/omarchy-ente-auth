@@ -84,7 +84,7 @@ BarWidget {
     }
   }
 
-  ShellIpc {
+  Commons.ShellIpc {
     target: "enteauth.bar"
 
     function open(): void { root.open() }

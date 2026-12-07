@@ -9,6 +9,22 @@ Click a code — or press Enter — and it is copied, and the panel steps aside.
 The panel also adds, changes and removes codes, so nothing has to be done in
 another window.
 
+## Dependencies
+
+| What | Why |
+| --- | --- |
+| `ente-client` | The client of this plugin: it reads and writes the vault. Installed by the first run. |
+| `ente` | The official Ente CLI, used for one thing: signing in. Installed by the first run. |
+| An Ente account | With Auth codes in it. |
+
+Both programs go to `~/.local/bin` and need no root. Nothing else is
+required: the panel itself needs no other plugin, and it starts no second
+Quickshell process.
+
+If you would rather install them yourself, the client is a single Rust
+binary — `cargo build --release` in `client/` — and the Ente CLI is
+published by Ente. The panel finds them on your `PATH`.
+
 ## Install
 
 ```sh
@@ -87,6 +103,24 @@ panel opens.
 
 Settings live in `~/.config/omarchy/shell.json` under the widget's entry, and
 can also be changed from the Omarchy settings panel.
+
+## Remove
+
+```sh
+omarchy plugin remove enteauth.bar
+```
+
+That takes the plugin out of the bar and deletes its folder. Two things are
+left behind on purpose, because other things may be using them:
+
+- `~/.local/bin/ente-client` — the client. Delete it if nothing else needs it.
+- `~/.local/bin/ente` — the Ente CLI. It is the official tool; remove it with
+  your package manager, or leave it.
+
+The cache goes with nothing else to clean: it lives in
+`~/.local/state/enteauth.bar/`, and holds nothing a new install could not
+fetch again. Your codes are in your Ente account and are not touched by any
+of this.
 
 ## Keyboard
 
