@@ -92,8 +92,13 @@ else
     have cargo || fail "There is no client for $(uname -m), and no Rust toolchain to build one.
 Install Rust from https://rustup.rs and run this again."
     say "Building the client from source…"
-    (cd "${PLUGIN}/client" && cargo build --release) \
-      || fail "The client did not build."
+    if ! (cd "${PLUGIN}/client" && cargo build --release); then
+      # The keyring reaches the secret service over dbus, and its bindings
+      # are built against the system library.
+      fail "The client did not build. If the error names the system library dbus-1,
+install its headers: libdbus-1-dev on Debian and Ubuntu, dbus-devel on Fedora,
+dbus on Arch. Then run this again."
+    fi
     cp "${PLUGIN}/client/target/release/ente-client" "$CLIENT_BIN"
   fi
   note "Installed to ${CLIENT_BIN}."
