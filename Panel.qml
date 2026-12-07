@@ -175,6 +175,26 @@ Panel {
     if (account) root.copyAccount(account.id)
   }
 
+  // The account under the cursor, or nothing when the cursor is on the add
+  // row or on the setup steps.
+  function selectedAccount() {
+    if (root.showingSetup) return null
+    if (root.cursorIndex < 0) return null
+    return root.visibleAccounts[root.cursorIndex] || null
+  }
+
+  function editSelected() {
+    var account = root.selectedAccount()
+    if (account) root.openEdit(String(account.id))
+  }
+
+  // Deleting takes two presses, exactly like the button on the row: the
+  // first one arms the code under the cursor, the second one deletes it.
+  function deleteSelected() {
+    var account = root.selectedAccount()
+    if (account) root.requestDelete(String(account.id))
+  }
+
   // ---- the form ----------------------------------------------------------
 
   function openForm() {
@@ -685,10 +705,21 @@ Panel {
         // into the search.
         Keys.priority: Keys.BeforeItem
         Keys.onPressed: function(event) {
-          // Ctrl-n opens the form that adds a code.
+          // Ctrl-n opens the form that adds a code; ctrl-e and ctrl-d work on
+          // the code under the cursor.
           if (event.modifiers & Qt.ControlModifier) {
             if (event.key === Qt.Key_N) {
               if (root.view !== "add") root.openForm()
+              event.accepted = true
+              return
+            }
+            if (event.key === Qt.Key_E) {
+              if (root.view !== "add") root.editSelected()
+              event.accepted = true
+              return
+            }
+            if (event.key === Qt.Key_D) {
+              if (root.view !== "add") root.deleteSelected()
               event.accepted = true
               return
             }
@@ -743,6 +774,30 @@ Panel {
               font.pixelSize: Style.font.caption
               anchors.right: parent.right
               anchors.verticalCenter: parent.verticalCenter
+            }
+          }
+
+          // ---------- search ----------
+          TextField {
+            id: searchInput
+            width: parent.width
+            font.pixelSize: Style.font.bodySmall
+            placeholderText: strings.t("panel.search")
+            placeholderTextColor: root.dim
+            foreground: root.foreground
+            selectByMouse: true
+            // There is nothing to search while the widget cannot read any
+            // codes yet.
+            visible: root.showSearch
+            // Every key comes to the panel first, so the arrows walk the
+            // list and the rest is typed into the search.
+            Keys.priority: Keys.BeforeItem
+            Keys.forwardTo: [contentRoot]
+            onTextChanged: {
+              if (text !== root.filterText) {
+                root.filterText = text
+                root.cursorIndex = 0
+              }
             }
           }
 
@@ -805,30 +860,6 @@ Panel {
                 root.cursorIndex = -1
               }
               onClicked: root.openForm()
-            }
-          }
-
-          // ---------- search ----------
-          TextField {
-            id: searchInput
-            width: parent.width
-            font.pixelSize: Style.font.bodySmall
-            placeholderText: strings.t("panel.search")
-            placeholderTextColor: root.dim
-            foreground: root.foreground
-            selectByMouse: true
-            // There is nothing to search while the widget cannot read any
-            // codes yet.
-            visible: root.showSearch
-            // Every key comes to the panel first, so the arrows walk the
-            // list and the rest is typed into the search.
-            Keys.priority: Keys.BeforeItem
-            Keys.forwardTo: [contentRoot]
-            onTextChanged: {
-              if (text !== root.filterText) {
-                root.filterText = text
-                root.cursorIndex = 0
-              }
             }
           }
 

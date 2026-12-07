@@ -13,7 +13,7 @@
   "panel.scanFailedHint": "Tente de novo, ou adicione o código no app Ente Auth.",
   "panel.notAdded": "O código não foi adicionado",
   "panel.notAddedHint": "Verifique se você está conectado ao Ente Auth.",
-  "panel.hint": "enter copia · ctrl-j ctrl-k move · esc fecha",
+  "panel.hint": "enter copia · ctrl-e edita · ctrl-d exclui · ctrl-j ctrl-k move · esc fecha",
   "panel.empty": "Nenhum código ainda",
   "panel.emptyHint": "Adicione um código no app Ente Auth e ele aparece aqui.",
   "panel.noMatches": "Nenhuma conta corresponde a \"%1\"",
@@ -58,8 +58,8 @@
   "form.save": "Salvar",
   "form.notLoaded": "Não foi possível ler o código.",
   "row.edit": "Editar",
-  "row.delete": "Remover",
-  "row.confirmDelete": "Clique de novo para remover",
+  "row.delete": "Excluir",
+  "row.confirmDelete": "Clique de novo para excluir",
   "panel.notEdited": "O código não foi alterado",
-  "panel.notRemoved": "O código não foi removido"
+  "panel.notRemoved": "O código não foi excluído"
 }
