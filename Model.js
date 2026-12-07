@@ -28,6 +28,22 @@ function cleanText(value, maxLength) {
   return text.length > limit ? text.substring(0, limit) : text
 }
 
+// Text bound for a component this plugin does not own.
+//
+// The panel's own labels are drawn as plain text, so a name from the server
+// cannot become markup in them. The notification body is not the panel's: the
+// shell draws it as styled text, which reads the tags a markup body may
+// carry. The client's failures reach the body, and a failure can quote what
+// the server answered, so the text is made inert here before it leaves the
+// plugin: the three characters that start a tag or an entity are replaced by
+// their entities, which the shell turns back into the characters themselves.
+function plainText(value, maxLength) {
+  return cleanText(value, maxLength)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+}
+
 // A code is a string, never a number: a TOTP value keeps its leading zeroes.
 function cleanOtp(value) {
   var otp = String(value === undefined || value === null ? "" : value)

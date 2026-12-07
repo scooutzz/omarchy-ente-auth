@@ -11,7 +11,7 @@ const path = require("path")
 const source = fs.readFileSync(path.join(__dirname, "..", "Model.js"), "utf8")
 const scope = {}
 const names = [
-  "cleanText", "cleanOtp", "cleanSecret", "isSafeId",
+  "cleanText", "plainText", "cleanOtp", "cleanSecret", "isSafeId",
   "normalizeAccounts", "filterAccounts",
   "parseTimestamp", "remainingSeconds", "remainingFraction",
   "classifyError", "parseJson", "parseAccountList", "parseCode",
@@ -38,6 +38,24 @@ function check(name, actual, expected) {
 
 check("cleanText strips control characters", scope.cleanText("a\nb\u0000c"), "abc")
 check("cleanText cuts long names", scope.cleanText("x".repeat(200), 10).length, 10)
+
+// The notification body is drawn by the shell as styled text, so a failure
+// that quotes what the server answered must not be able to carry markup.
+check("plainText leaves ordinary text alone",
+  scope.plainText("the server answered 401"), "the server answered 401")
+check("plainText defuses a tag",
+  scope.plainText('<img src="https://example.invalid/tracker">'),
+  "&lt;img src=\"https://example.invalid/tracker\"&gt;")
+check("plainText defuses an entity",
+  scope.plainText("a & b"), "a &amp; b")
+check("plainText defuses a closing tag",
+  scope.plainText("</b>"), "&lt;/b&gt;")
+check("plainText keeps no angle bracket",
+  /[<>]/.test(scope.plainText('<b onclick="x">y</b>')), false)
+check("plainText still cuts long text",
+  scope.plainText("x".repeat(200), 10).length, 10)
+check("plainText strips control characters too",
+  scope.plainText("a\nb"), "ab")
 check("cleanSecret upper cases and drops spaces", scope.cleanSecret("jbsw y3dp ehpk 3pxp"), "JBSWY3DPEHPK3PXP")
 check("cleanSecret rejects a non base32 secret", scope.cleanSecret("not-base32!"), "")
 check("isSafeId takes a uuid", scope.isSafeId("17903f98-6c03-403d-b74a-efbb6dad1e8b"), true)

@@ -1,6 +1,5 @@
 import QtQuick
 import QtQuick.Layouts
-import Quickshell
 import Quickshell.Io
 import qs.Commons
 import qs.Commons as Commons
@@ -327,11 +326,12 @@ Panel {
     root.closeForm()
   }
 
-  // Something the client refused: it says why.
+  // Something the client refused: it says why. The body is drawn by the
+  // shell as styled text, so what the client said is made inert first.
   function notifyFailure(title, detail, fallback) {
     notifyProc.command = [
       "omarchy-notification-send", "-g", "󰐲", "-u", "critical",
-      title, Model.cleanText(detail, 160) || fallback
+      title, Model.plainText(detail, 160) || fallback
     ]
     notifyProc.running = true
   }
